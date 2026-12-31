@@ -4,6 +4,8 @@ const CONNECTED = !'__REPLY_URL__'.includes('.invalid');
 const LINK = '__LINK__'; // the extension's connection to Desk
 const CONNECTOR = '__SETUP_URL__'.replace(/\/setup$/, ''); // where the functions run
 const APP_NAME = '__APP_NAME__'; // the name it is published under in Sigma; Desk uses it to say whose channel it is
+// The address Desk itself is opened at. A company can have its own, like desk.company.com, and then its files and photos come from there too.
+const DESK_HOST = (() => { try { const a = location.ancestorOrigins; return new URL(a && a.length ? a[a.length - 1] : document.referrer).hostname; } catch (e) { return ''; } })();
 const SDK = {
   async org() { return SDK.orgId || (SDK.orgId = (await ZOHODESK.get('portal.id'))['portal.id']); },
   // Calls the Desk API through the extension's own connection.
@@ -16,6 +18,27 @@ const SDK = {
     if (files) req.fileObj = files;
     return SDK.unwrap(await ZOHODESK.request(req));
   },
+  // Sends a text through our own function, which adds it to the ticket in this agent's name. Gives null if the function is older and
+  // does not know this yet: then the caller sends it as a reply in Desk. After an unclear answer our log decides, never a second try.
+  async send(ticketId, text, me, file = '') {
+    const key = [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join(''), at = Date.now(), flat = v => { try { return typeof v === 'string' ? v : `${(v && v.message) || ''} ${JSON.stringify(v)}`; } catch (e) { return ''; } };
+    let raw, a = {};
+    try { raw = await ZOHODESK.request({ url: CONNECTOR + '/send', type: 'POST', headers: { 'Content-Type': 'application/json' }, data: {}, postBody: { orgId: await SDK.org(), securityContext: '{{securityContext}}', ticketId: String(ticketId), text, key, file, agent: { id: String(me.id), name: me.name } } }); a = SDK.unwrap(raw); } catch (e) { raw = raw || e; console.warn('send:', flat(e).slice(0, 200)); }
+    if (a.sent === true) return a;
+    if (a.sent === false || a.message === 'incomplete text') throw new Error(a.message);
+    if (/message[\\": ]+not found/.test(flat(raw))) return null;
+    for (let i = 0; i < 4; i++) { await new Promise(r => setTimeout(r, 2000)); const f = await SDK.failure(key, at); if (f.what === 'sent') return { sent: true, added: true, id: '' }; if (f.what === 'refused') throw new Error(f.why); }
+    throw new Error('It is not clear if this text went out. Check before you send it again.');
+  },
+  // The log is kept in blocks of four hours, the same as in the connector (keep.js).
+  block: ms => { const d = new Date(ms); return 'log_' + d.toISOString().slice(0, 10).replace(/-/g, '') + Math.floor(d.getUTCHours() / 4); },
+  // Desk calls a text failed. What does our own log say? 'sent': it did go out. 'refused': with the reason. 'never': Desk did not hand it to us.
+  async failure(id, created) {
+    const at = +new Date(created), age = Date.now() - at; if (!(age < 13 * 864e5)) return { what: '' };
+    for (const b of new Set([SDK.block(at), SDK.block(at + 6e4)])) { const row = (await SDK.all(b)).find(r => r.value && (r.value.id === String(id) || r.value.k === String(id)) && r.value.way === 'desk'); if (row) return row.value.what === 'sent' ? { what: 'sent' } : { what: 'refused', why: row.value.why || '' }; }
+    if (age < 3e4) return { what: 'wait' };
+    return { what: (await SDK.read('echo_' + id)) ? 'unsure' : 'never' };
+  },
   // Desk wraps answers in one or two layers of JSON text.
   unwrap(raw) {
     let v = raw;
@@ -25,7 +48,7 @@ const SDK = {
       else if (v && typeof v === 'object' && v.statusMessage !== undefined) v = v.statusMessage;
       else break;
     }
-    if (v && v.errorCode) throw new Error(v.message || v.errorCode);
+    if (v && v.errorCode) throw Object.assign(new Error(v.message || v.errorCode), { code: v.errorCode });
     return v || {};
   },
   // A file's content, for players that cannot read it from Desk's address. Undefined when Desk does not hand it over.
@@ -34,6 +57,18 @@ const SDK = {
     if (v instanceof Blob && v.size > 100) return v; if (v instanceof ArrayBuffer && v.byteLength > 100) return new Blob([v]);
     console.warn('file came as', Object.prototype.toString.call(v), typeof v === 'string' ? v.length : '');
   },
+  // The safe addresses to load a file or photo of Desk from, best first. Anything that is not Desk's is left out.
+  addresses(u, org) {
+    let x; try { x = new URL(u, 'https://desk.zoho.com'); } catch (e) { return []; }
+    const zoho = h => /(^|\.)zoho\.com$/.test(h);
+    if (x.protocol !== 'https:' || x.username || !(zoho(x.hostname) || (DESK_HOST && x.hostname === DESK_HOST))) return [];
+    if (x.pathname.startsWith('/api/') && org && !x.searchParams.has('orgId')) x.searchParams.set('orgId', org);
+    const list = [x.href]; if (!zoho(x.hostname)) { x.host = 'desk.zoho.com'; list.push(x.href); } return list;
+  },
+  // A text sent from the provider's own app says so at the end, because Desk has no place for that person's name. Our screens show it as the sender.
+  signed(text) { const m = /\s*\(sent by ([^()\n]{1,80}) in (ChatServ|SkySwitch)\)\s*$/.exec(text); return m ? { text: text.slice(0, m.index), name: `${m[1].replace(/^extension/, 'Extension')} via ${SDK.app(m[2])}` } : { text, name: '' }; },
+  // The app people text from, by the name they know it by. SkySwitch's app is called ConnectUC.
+  app: place => (place === 'SkySwitch' ? 'ConnectUC' : place),
   // The extension's own storage. A missing record is an empty list, not an error.
   async rows(query) {
     let res;

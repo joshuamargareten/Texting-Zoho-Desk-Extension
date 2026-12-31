@@ -1,6 +1,7 @@
 // The connector: the web address that ChatServ, SkySwitch and Zoho Desk call. No logins or data are stored here.
 //   POST /setup          our settings screen asks for a number's webhook address
 //   POST /reply          Desk hands over every agent reply (channel sync.push)
+//   POST /send           our own screens send a text, in the name of the agent
 //   POST /check          our unseen screen in Desk asks every few minutes: did any text get lost?
 //   POST /hook/<sealed>  the texting provider hands over every text
 // All work in Desk goes through Desk's Invoke API with the approval the extension already has.
@@ -165,6 +166,35 @@ async function tidy(orgId, context) {
   }
 }
 
+// A text from our own screens. Desk's own reply always carries the name of whoever set up the connection, so we send the text ourselves,
+// with the same rules as a reply, and then add it to the ticket in the agent's name. Desk keeps one contact for each agent who texts.
+async function send(orgId, context, d, host) {
+  const a = d.agent || {}, id = String(d.key || ''), ticketId = String(d.ticketId || ''), who = { id: String(a.id || ''), name: String(a.name || '').trim().slice(0, 100) }, file = String(d.file || ''), text = String(d.text || '').trim(), no = message => [200, { sent: false, message }];
+  if (!/^[0-9a-f]{24}$/.test(id) || !/^\d+$/.test(ticketId) || !/^\d+$/.test(who.id) || !who.name || text.length > 5000 || (file && !/^file-[0-9a-f]{24}\.\w{1,5}$/.test(file)) || !(text || file)) return [400, { message: 'incomplete text' }];
+  const desk = caller(orgId, context), headers = { orgId }, api = (path, type, parameters) => desk({ url: `${PUBLIC}/api/v1${path}`, type, headers, connection: LINK, ...(parameters && { parameters }) });
+  let got, person, before; try { [got, person, before] = await Promise.all([api('/tickets/' + ticketId, 'GET'), api('/agents/' + who.id, 'GET').catch(() => ({})), rows(desk, orgId, 'key=echo_' + id)]); } catch (e) { console.log('send problem', e.message); return no('Desk did not answer. Try again.'); }
+  if (got.responseCode !== 200) return no('Desk did not find the ticket.');
+  if (before.length) return no('This text was already handled.');
+  if (person.responseCode === 200) who.name = String(JSON.parse(person.responseText).name || who.name).trim(); // Desk's own spelling
+  const ticket = JSON.parse(got.responseText), ext = String((ticket.source || {}).extId || ''); if (!/^sms_\d+_\d+_\d+$/.test(ext)) return no('This ticket has no phone number to text.');
+  // The rules expect the words the way Desk hands them over.
+  const resource = { id, ticketId, extParentId: ext, content: text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') || '(picture)', hasAttach: !!file, agentName: who.name, author: { name: who.name } };
+  if (file) try { resource.attachments = [{ name: file }]; resource.fileLink = await fileLink(orgId, context, resource, host); } catch (e) { console.log('file problem', e.message); return no('The file could not be prepared. Attach it again.'); }
+  const seen = {}, r = await work(replying, orgId, context, { resource, configParams: {} }, seen), log = more => keep.note(desk, orgId, { ...keep.outgoing(resource, r, seen.ref), id: undefined, k: id, ...more });
+  if (r.status >= 300) { await log(); return no((r.body || {}).message || 'The text was not sent.'); }
+  // From here on the text is out. Desk knows a repeat by its extId, so trying again never adds it twice.
+  const thread = { extId: 'own_' + id, extParentId: ext, contentType: 'text/plain', canReply: true, direction: 'out', actor: { extId: 'agent_' + who.id, name: who.name }, content: text || '(picture)', ...(file && { attachmentUrls: [resource.fileLink] }) };
+  let made = null, added = false;
+  for (let i = 0; i < 3 && !added; i++) {
+    if (i) await new Promise(ok => setTimeout(ok, 700 * i));
+    try { const o = await api('/channels/{{installationId}}/import?isExtIdMapNeeded=true', 'POST', { data: { tickets: [], threads: [thread] } }); added = o.responseCode === 200 || o.responseCode === 202; if (added) made = ((JSON.parse(o.responseText || '{}').threads || [])[0] || {}).id; } catch (e) { console.log('add problem', e.message); }
+  }
+  const at = made ? String(made) : '', patch = { assigneeId: ticket.assigneeId || who.id };
+  // Adding a text makes Desk give the ticket to whoever set up the connection, so put the owner back, or give it to this agent.
+  await Promise.allSettled([api('/tickets/' + ticketId, 'PATCH', patch), at && keep.put(desk, orgId, 'by_' + at, 'by_' + ticketId, { name: who.name, id: who.id }), log({ id: at || undefined, ...(!added && { why: 'Sent, but Desk did not add it to the ticket' }) })]);
+  if (file) await tidy(orgId, context).catch(e => console.log('tidy', e.message));
+  return [200, { sent: true, added, id: at }];
+}
 async function handle(method, url, body, host) {
   const u = new URL(url, 'https://x'), route = u.pathname.replace(/\/+$/, '');
   const media = /\/media\/([\w-]+)\/[\w.]+$/.exec(route);
@@ -191,13 +221,14 @@ async function handle(method, url, body, host) {
   const orgId = String(u.searchParams.get('orgId') || data.orgId || ''), context = u.searchParams.get('securityContext') || data.securityContext;
   if (!/^\d+$/.test(orgId) || typeof context !== 'string' || !context) return [400, { message: 'missing Desk details' }];
   if (route.endsWith('/reply')) {
-    const files = data.resource && String(data.resource.hasAttach) === 'true'; if (data.resource) delete data.resource.fileLink;
+    const files = data.resource && String(data.resource.hasAttach) === 'true'; if (data.resource) { delete data.resource.fileLink; delete data.resource.agentName; }
     if (files) { try { data.resource.fileLink = await fileLink(orgId, context, data.resource, host); } catch (e) { console.log('file problem', e.message); } }
     const seen = {}, r = await work(replying, orgId, context, data, seen);
     if (data.resource) await keep.note(caller(orgId, context), orgId, keep.outgoing(data.resource, r, seen.ref));
     if (files) await tidy(orgId, context).catch(e => console.log('tidy', e.message));
     return [r.status, r.body];
   }
+  if (route.endsWith('/send')) return send(orgId, context, data, host);
   if (route.endsWith('/check')) {
     try { return [200, await keep.check(caller(orgId, context), orgId, askSky(orgId, context), d => receive(orgId, context, d))]; }
     catch (e) { console.log('check problem', e.message); return [502, { message: 'could not check' }]; }
@@ -210,12 +241,19 @@ async function handle(method, url, body, host) {
   }
   return [404, { message: 'not found' }];
 }
+// The function's own address, for the links it hands out. Development and Production run the same files at two addresses, so the one
+// being called counts, but only if it is one of our own two. Anything else gets the address from the setup.
+function address(host) {
+  const h = String(host || '').toLowerCase().split(':')[0], bare = x => x.replace('.development.', '.');
+  if (/^[a-z0-9-]+(\.development)?\.catalystserverless\.com$/.test(h) && (!cfg.host || bare(h) === bare(cfg.host))) return h;
+  if (cfg.host) console.log('called at another address:', h.slice(0, 80)); return cfg.host || host;
+}
 module.exports = async (req, res) => {
   let code = 500, out = { message: 'unexpected' }, type;
   try {
     const parts = []; let size = 0; for await (const c of req) { parts.push(Buffer.from(c)); if ((size += c.length) > 1e6) throw Error('too large'); }
     const body = Buffer.concat(parts).toString('utf8');
-    [code, out, type] = await handle(req.method, req.url, body, cfg.host || req.headers.host);
+    [code, out, type] = await handle(req.method, req.url, body, address(req.headers.host));
   } catch (e) { console.log('problem', e.message); }
   res.writeHead(code, { 'Content-Type': type || 'application/json', 'X-Content-Type-Options': 'nosniff' }); res.end(type ? out : JSON.stringify(out));
 };

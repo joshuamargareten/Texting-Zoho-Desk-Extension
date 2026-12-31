@@ -55,6 +55,7 @@ node test/test.js         the rules, with a pretend Desk and ChatServ
 node test/connector.js    the built connector over HTTP (run "build.js own" first)
 node test/background.js   opening the Texts tab by itself
 node test/channel.js      finding our own channel, also when the app is renamed in Desk
+node test/screens.js      a company's own Desk address, and names from the provider's app
 node test/pack.js         the customer's files (run "build.js customer" first)
 node test/preview.js      the screens with made-up data, on http://localhost:5055/inbox.html
 ```

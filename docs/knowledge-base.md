@@ -100,8 +100,9 @@ The settings are in Desk under **Setup > Marketplace > Installed Extensions > SM
 | **I do not see the Texts tab or the Text Inbox** | Refresh Desk. Then check in the extension's **General Settings** that your department and profile may use it. |
 | **"The connection to Desk was approved for a different organization"**, or **"Desk did not confirm this installation (422)"** | Open the extension's **Connections** tab. Point at **Zoho Desk**, click **Revoke**, then **Connect**, and choose the Desk you are in. A sandbox is a different organization. |
 | **"An admin must choose the channel in the extension settings"** | Open the settings, **General**, **Channel in Desk**, and choose the channel of the extension. |
-| **"Could not get the address"** | Open the extension's **Connections** tab and connect **Zoho Desk**. Check that you uploaded connector.zip and extension.zip from the same setup page. |
+| **"Could not get the address"** | If the extension was just updated, refresh Desk (F5) first. Open the extension's **Connections** tab and connect **Zoho Desk**. Check that you uploaded connector.zip and extension.zip from the same setup page. |
 | **Texts from customers do not arrive** | 1. Look in the **Log**. 2. Is test mode still on? 3. Is the webhook address saved at your provider, for this number? On SkySwitch it must be under **INBOUND**. |
+| **Desk has contacts with the names of our agents** | That is how Desk shows who sent a text: one contact for each agent who texts. Do not delete or merge them. A text typed in Desk's own Reply box shows the name of whoever set up the connection. |
 | **Texts sent from ConnectUC do not show** | On SkySwitch, add the webhook address under **OUTBOUND** too. If the person has no open ticket, switch on **Open a ticket when we text someone** in the channel's **Tickets** section. |
 | **"SkySwitch did not accept the saved key"** | Enter the key again under **Accounts**. Use the one that starts with `tk_live_`. |
 | **"The SkySwitch key is not allowed to send texts"** or **"This phone number is not allowed to send texts"** | Ask Teklink to enable texting for your account and number. |

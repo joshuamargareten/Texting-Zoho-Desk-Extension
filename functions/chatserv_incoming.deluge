@@ -325,6 +325,7 @@ try
 			{
 				media.add(link);
 			}
+			agentId = "";
 			// Plain text only: Desk silently drops formatted text on this channel.
 			content = text;
 			if(content == "")
@@ -350,7 +351,43 @@ try
 				thread.put("direction","out");
 				thread.put("actor",staff);
 				userName = ifnull(msg.get("user_name"),"").toString().trim();
-				if(userName != "")
+				if(userName != "" && !userName.startsWith("extension "))
+				{
+					// Does exactly one agent in Desk have this name? Then the text shows as that agent's, the same way as a text from our screens.
+					agentsRead = invokeurl
+					[
+						url :desk + "/agents?from=1&limit=100"
+						type :GET
+						headers:head
+						connection:"zohodesk2"
+						detailed:true
+					];
+					if(agentsRead.get("responseCode") == 200)
+					{
+						sameName = 0;
+						rows = ifnull(agentsRead.get("responseText").toString().toMap().get("data"),List());
+						for each  row in rows
+						{
+							if(ifnull(row.get("name"),"").toString().trim() == userName)
+							{
+								sameName = sameName + 1;
+								agentId = row.get("id").toString();
+							}
+						}
+						if(sameName != 1)
+						{
+							agentId = "";
+						}
+					}
+				}
+				if(agentId != "")
+				{
+					agent = Map();
+					agent.put("extId","agent_" + agentId);
+					agent.put("name",userName);
+					thread.put("actor",agent);
+				}
+				else if(userName != "")
 				{
 					content = content + " (sent by " + userName + " in " + fromPlace + ")";
 				}
@@ -398,6 +435,7 @@ try
 				detailed:true
 			];
 			importCode = imported.get("responseCode");
+			importedText = ifnull(imported.get("responseText"),"").toString();
 			if(importCode != 200 && importCode != 202)
 			{
 				problem = "Desk did not accept the text (" + importCode + ")";
@@ -792,6 +830,32 @@ try
 						detailed:true
 					];
 					out.put("ownerRestored",restored.get("responseCode"));
+				}
+				if(agentId != "" && ticketId != "" && importedText.contains("\"threads\""))
+				{
+					// Our screens add where it was sent from, like "via ChatServ".
+					madeThreads = ifnull(importedText.toMap().get("threads"),List());
+					for each  madeThread in madeThreads
+					{
+						viaName = Map();
+						viaName.put("name",userName);
+						viaName.put("id",agentId);
+						viaName.put("via",fromPlace);
+						viaRow = Map();
+						viaRow.put("key","by_" + madeThread.get("id"));
+						viaRow.put("queriableValue","by_" + ticketId);
+						viaRow.put("value",viaName);
+						viaSaved = invokeurl
+						[
+							url :store
+							type :POST
+							parameters:viaRow.toString()
+							headers:head
+							content-type:"application/json"
+							connection:"zohodesk2"
+							detailed:true
+						];
+					}
 				}
 			}
 		}

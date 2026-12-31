@@ -183,12 +183,12 @@ try
 		else
 		{
 			// The agent's name for ChatServ. Our screen leaves a note with the real name; for Desk's own Reply button, Desk tells us.
-			fromName = "";
+			fromName = ifnull(resource.get("agentName"),"").toString().trim();
 			if(automatic)
 			{
 				fromName = "Zoho Desk Auto Reply";
 			}
-			else
+			else if(fromName == "")
 			{
 				whoRead = invokeurl
 				[

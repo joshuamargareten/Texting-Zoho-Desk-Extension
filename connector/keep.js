@@ -112,6 +112,6 @@ module.exports = ({ store }) => {
     await put(desk, orgId, 'ck', 'ck', next);
     return out;
   }
-  return { settings, note, incoming, outgoing, already, check, page };
+  return { settings, note, incoming, outgoing, already, check, page, put };
 };
 module.exports.join = join;

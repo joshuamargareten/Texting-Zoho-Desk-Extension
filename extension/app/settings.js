@@ -79,7 +79,7 @@ function webhook(l, own) {
   const button = h('button', { type: 'button', class: 'do line', disabled: !CONNECTED, onclick: async () => {
     const tell = (text, kind) => { note.textContent = text; note.className = kind; };
     tell('Getting the address…', 'muted');
-    try { box.value = await getAddress(); } catch (e) { console.error(e); const why = await SDK.channel().then(() => '', SDK.refused); if (why) return tell(why, 'bad'); return tell('Could not get the address. ' + String((e && (e.message || e.errMsg)) || '').slice(0, 160), 'bad'); }
+    try { box.value = await getAddress(); } catch (e) { console.error(e); const why = await SDK.channel().then(() => '', SDK.refused); if (why) return tell(why, 'bad'); return tell('Could not get the address. If the extension was just updated, refresh Desk (F5) and try again. ' + String((e && (e.message || e.errMsg)) || '').slice(0, 160), 'bad'); }
     box.select();
     if (document.execCommand('copy')) tell(own ? 'Copied. ' + own : `Copied. Paste it into ${who}.`, 'good'); else tell('Select the address above and copy it. ' + (own || ''), 'muted');
   } }, 'Show and copy');
@@ -180,7 +180,7 @@ week(x)], drop(D.settings.hours, x))).concat(fromDesk()),
 };
 // ---------- the log: what came in, what went out and why something did not work. The connector writes it (keep.js).
 const L = { day: '', find: '', show: 'main', rows: [], state: '' }, PART = 4 * 36e5;
-const bucket = ms => { const d = new Date(ms); return 'log_' + d.toISOString().slice(0, 10).replace(/-/g, '') + Math.floor(d.getUTCHours() / 4); };
+const bucket = SDK.block;
 const bad = v => v.what === 'problem' || v.what === 'refused' || v.dl === 'unsure';
 function said(v) {
   const why = v.why ? ': ' + v.why.replace(/^\w/, c => (v.what === 'skipped' ? c : c.toUpperCase())) : '';

@@ -1,0 +1,28 @@
+// The parts of the screens that depend on where Desk is opened, and the names of people who text from the provider's own app.
+const assert = require('assert'), fs = require('fs'), path = require('path'), vm = require('vm');
+const code = fs.readFileSync(path.join(__dirname, '../extension/app/common.js'), 'utf8');
+const sdk = at => vm.runInContext(code + '\n;SDK', vm.createContext({ console, URL, Blob, setTimeout, location: { ancestorOrigins: at ? [at] : [] }, document: { referrer: '' }, ZOHODESK: {} }));
+const same = (a, b) => assert.deepEqual([...a], b);
+const own = sdk('https://desk.company.com'), plain = sdk('https://desk.zoho.com'), photo = '/api/v1/agents/1/photo?orgId=9';
+same(own.addresses('https://desk.company.com' + photo), ['https://desk.company.com' + photo, 'https://desk.zoho.com' + photo]); console.log('ok   photos from the company\'s own Desk address, with Zoho\'s as second try');
+same(own.addresses('https://desk.company.com/api/v1/tickets/1/attachments/2/content', '9'), ['https://desk.company.com/api/v1/tickets/1/attachments/2/content?orgId=9', 'https://desk.zoho.com/api/v1/tickets/1/attachments/2/content?orgId=9']); console.log('ok   files too, with the organization number');
+same(plain.addresses('https://desk.zoho.com' + photo), ['https://desk.zoho.com' + photo]); same(plain.addresses('/api/v1/x', '9'), ['https://desk.zoho.com/api/v1/x?orgId=9']); console.log('ok   the usual address as before');
+for (const bad of ['https://evil.example/a.jpg', 'http://desk.company.com/a.jpg', 'https://desk.company.com.evil.example/a', 'https://evilzoho.com/a', 'https://a@desk.company.com/x', 'javascript:alert(1)', 'data:text/html,x']) same(own.addresses(bad), []);
+same(plain.addresses('https://desk.company.com' + photo), []); same(sdk('').addresses('https://desk.company.com' + photo), []); console.log('ok   anything else is left out');
+const s = t => { const x = own.signed(t); return [x.text, x.name]; };
+assert.deepEqual(s('hi (sent by Sam Agent in ChatServ)'), ['hi', 'Sam Agent via ChatServ']); assert.deepEqual(s('a\nb (sent by extension 1001 in SkySwitch)'), ['a\nb', 'Extension 1001 via ConnectUC']);
+assert.deepEqual(s('(picture) (sent by Sam in ChatServ)'), ['(picture)', 'Sam via ChatServ']); for (const t of ['hi', 'it was (sent by Sam in ChatServ) yesterday', 'see (sent by mail)', '']) assert.deepEqual(s(t), [t, '']); console.log('ok   the sender\'s name comes out of the text, and only at the end');
+(async () => {
+  // Desk's answers one after the other, and our records.
+  const with_ = (answers, rows = []) => { const calls = [], ctx = vm.createContext({ console: { ...console, warn() {} }, URL, Blob, crypto: require('crypto').webcrypto, setTimeout: (f, t) => setTimeout(f, t / 100), location: {}, document: { referrer: '' }, ZOHODESK: { get: async (k, q) => (k === 'portal.id' ? { 'portal.id': '1' } : { 'database.get': { data: rows.filter(r => (q.key ? r.key === q.key : r.queriableValue === q.queriableValue)) } }), request: async o => { calls.push(o); const a = answers.shift(); if (a instanceof Error) throw a; return JSON.stringify(a); } } }); return { calls, sdk: vm.runInContext(code + '\n;SDK', ctx) }; };
+  { const me = { id: '71', name: 'Dana Agent' }, go = (answers, rows) => { const x = with_(answers, rows); return x; };
+    let x = go([{ sent: true, added: true, id: '55' }]); const a = await x.sdk.send('7', 'hi', me); assert.equal(a.id, '55'); const b = x.calls[0].postBody; assert.match(b.key, /^[0-9a-f]{24}$/); assert.equal(b.agent.id, '71'); assert.equal(b.text, 'hi'); assert.equal(b.securityContext, '{{securityContext}}'); console.log('ok   a text goes to our function with the agent and its own key');
+    x = go([{ sent: false, message: 'This person texted STOP.' }]); await assert.rejects(x.sdk.send('7', 'hi', me), /STOP/); assert.equal(x.calls.length, 1);
+    for (const old of [{ message: 'not found' }, Object.assign(new Error('x'), { statusCode: 404, response: '{"message":"not found"}' }), { statusCode: 404, response: '{"message":"not found"}' }]) assert.equal(await go([old]).sdk.send('7', 'hi', me), null); console.log('ok   refused with the reason; an older function means the old way');
+    x = go([new Error('timeout')], { filter: f => { const k = x.calls[0].postBody.key; return [{ key: 'log_z', queriableValue: own.block(Date.now()), value: JSON.stringify({ k, way: 'desk', what: 'sent' }) }].filter(f); } }); assert.equal((await x.sdk.send('7', 'hi', me)).sent, true); assert.equal(x.calls.length, 1);
+    x = go([new Error('timeout')]); await assert.rejects(x.sdk.send('7', 'hi', me), /not clear/); assert.equal(x.calls.length, 1); console.log('ok   no answer: our log decides, and it is never sent a second time'); }
+  const now = Date.now(), old = new Date(now - 6e5).toISOString(), row = (id, v) => ({ key: 'log_' + id, queriableValue: own.block(now - 6e5), value: JSON.stringify({ id, way: 'desk', ...v }) });
+  const f = async (id, when, rows) => { const x = await with_([], rows).sdk.failure(id, when); return [x.what, x.why || '']; };
+  assert.deepEqual(await f('1', old, [row('1', { what: 'sent' })]), ['sent', '']); assert.deepEqual(await f('1', old, [row('1', { what: 'refused', why: 'STOP' })]), ['refused', 'STOP']); assert.deepEqual(await f('1', old, [row('2', { what: 'sent' })]), ['never', '']);
+  assert.deepEqual(await f('1', old, [{ key: 'echo_1', queriableValue: 'echo_x', value: '{"text":"x"}' }]), ['unsure', '']); assert.deepEqual(await f('1', new Date(now).toISOString(), []), ['wait', '']); assert.deepEqual(await f('1', new Date(now - 20 * 864e5).toISOString(), []), ['', '']); console.log('ok   what really happened to a text that Desk calls failed');
+})().catch(e => { console.error(e); process.exit(1); });

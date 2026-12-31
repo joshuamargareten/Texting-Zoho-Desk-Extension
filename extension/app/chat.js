@@ -115,7 +115,7 @@ function lasts(box) {
       try {
         const fresh = t.customerResponseTime && new Date(t.customerResponseTime) > seenAt(t);
         const list = fresh ? ((await SDK.desk(`/tickets/${t.id}/conversations`, { from: 1, limit: 10 })).data || []).filter(c => c.type === 'thread') : [await SDK.desk(`/tickets/${t.id}/latestThread`)];
-        if (list[0]) got = { text: asText(list[0].summary || list[0].content || '').replace(/\s+/g, ' '), out: list[0].direction === 'out', at: list[0].createdTime, came: list.filter(c => c.direction === 'in').map(c => +new Date(c.createdTime)) };
+        if (list[0]) got = { text: (list[0].direction === 'out' ? SDK.signed(asText(list[0].summary || list[0].content || '')).text : asText(list[0].summary || list[0].content || '')).replace(/\s+/g, ' '), out: list[0].direction === 'out', at: list[0].createdTime, came: list.filter(c => c.direction === 'in').map(c => +new Date(c.createdTime)) };
       } catch (e) { console.error(e); }
       S.last.set(t.id, { ...got, of });
       drawList();
@@ -189,16 +189,22 @@ async function threads(conv, pager) {
   const [page] = await Promise.all([SDK.desk(`/tickets/${ticket.id}/conversations`, { from: pager.from, limit: PAGE }).then(r => r.data || []), pager.from === 1 && names(conv, ticket)]);
   pager.from += page.length;
   pager.done = page.length < PAGE;
-  return page.filter(c => c.type === 'thread').map(c => ({ ...c, ticket })).reverse().sort((a, b) => new Date(a.createdTime) - new Date(b.createdTime));
+  const items = page.filter(c => c.type === 'thread').map(c => ({ ...c, ticket })); items.forEach(c => words(conv, c, c.summary));
+  return items.reverse().sort((a, b) => new Date(a.createdTime) - new Date(b.createdTime));
 }
-async function names(conv, ticket) { for (const r of await SDK.rows({ queriableValue: 'by_' + ticket.id, from: 0, limit: 100 })) { if (r.value.name) conv.who.set(r.key.slice(3), r.value.name); if (r.value.dl) conv.dl.set(r.key.slice(3), r.value.dl); if (r.value.id) conv.whoId.set(r.key.slice(3), r.value.id); } }
+async function names(conv, ticket) { for (const r of await SDK.rows({ queriableValue: 'by_' + ticket.id, from: 0, limit: 100 })) { if (r.value.name) conv.who.set(r.key.slice(3), r.value.name + (r.value.via ? ' via ' + SDK.app(r.value.via) : '')); if (r.value.dl) conv.dl.set(r.key.slice(3), r.value.dl); if (r.value.id) conv.whoId.set(r.key.slice(3), r.value.id); } }
+// The words of a text. If it was sent from the provider's app, the name at the end becomes the sender. An agent's own text from Desk stays as it is.
+function words(conv, c, raw) {
+  const text = asText(raw || ''); if (c.direction !== 'out' || conv.whoId.has(c.id)) return text;
+  const s = SDK.signed(text); if (s.name) conv.who.set(c.id, s.name); return s.text;
+}
 // The list only carries a summary without line breaks or files. The full text of each one is read after it is on screen, newest first.
 async function fill(conv, items) {
   const todo = items.filter(c => !S.texts.has(c.id)).reverse();
   await Promise.all([0, 1, 2, 3].map(async () => {
     for (let c; S.conv === conv && (c = todo.shift());) {
-      try { const full = await SDK.desk(`/tickets/${c.ticket.id}/threads/${c.id}`); S.texts.set(c.id, { text: asText(full.content || c.summary || ''), files: await Promise.all((full.attachments || []).map(attachment)) }); }
-      catch (e) { S.texts.set(c.id, { text: asText(c.summary || ''), files: [], partial: true }); }
+      try { const full = await SDK.desk(`/tickets/${c.ticket.id}/threads/${c.id}`); const was = sender(conv, c); S.texts.set(c.id, { text: words(conv, c, full.content || c.summary), files: await Promise.all((full.attachments || []).map(attachment)) }); if (S.conv === conv && sender(conv, c) !== was) drawLog(); }
+      catch (e) { S.texts.set(c.id, { text: words(conv, c, c.summary), files: [], partial: true }); }
       if (S.conv === conv) redraw(conv, c);
     }
   }));
@@ -206,7 +212,7 @@ async function fill(conv, items) {
 // Desk may give several addresses for one file. They are tried in order when the file is shown.
 async function attachment(a) {
   const org = await SDK.org(), kind = (/\.(jpe?g|png|gif|webp|bmp)$/i.test(a.name) && 'img') || (/\.(mp4|webm|mov|3gp)$/i.test(a.name) && 'video') || (/\.(mp3|wav|ogg|m4a|amr|aac)$/i.test(a.name) && 'audio') || '';
-  const urls = [a.previewurl, a.previewUrl, a.href].filter(Boolean).map(u => { try { const x = new URL(u, 'https://desk.zoho.com'); if (x.protocol !== 'https:' || !/(^|\.)zoho\.com$/.test(x.hostname)) return ''; if (x.pathname.startsWith('/api/') && !x.searchParams.has('orgId')) x.searchParams.set('orgId', org); return x.href; } catch (e) { return ''; } }).filter(Boolean);
+  const urls = [a.previewurl, a.previewUrl, a.href].filter(Boolean).flatMap(u => SDK.addresses(u, org));
   return { name: a.name || 'File', kind, urls: [...new Set(urls)] };
 }
 // Shows a picture, sound or video in the bubble. If none of its addresses work, its name is shown instead.
@@ -317,22 +323,22 @@ const ghosts = () => [['', 58], ['out', 40], ['', 30], ['out', 62], ['', 46]].ma
 const ghostRows = n => Array.from({ length: n }, () => h('div', { class: 'row ghostrow', 'aria-hidden': 'true' }, h('span', { class: 'ghost' }), h('span', { class: 'ghost short' })));
 const PICS = { info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.1"/>', emoji: '<circle cx="12" cy="12" r="9"/><path d="M8.500 14a4 4 0 007 0M9 9.500v.1M15 9.500v.1"/>', template: '<path d="M6 3h9l4 4v14H6zM9 11h7M9 15h5"/>', clip: '<path d="M19 11l-7.500 7.500a4 4 0 01-6-6L13 5a2.700 2.700 0 014 4l-7.500 7.500a1.300 1.300 0 01-2-2L14 8"/>', camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/>', voice: '<path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/>', mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/>', send: '<path d="M4 12l16-8-6 16-3-6z"/>', dots: '<path d="M5 12v.1M12 12v.1M19 12v.1" stroke-width="3"/>', warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.1"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6v.1"/>', sent: '<path d="M5 13l4 4L19 7"/>' };
 function pic(name) { const s = document.createElement('span'); s.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PICS[name]}</svg>`; return s.firstChild; }
-const sender = (conv, c) => (c.direction === 'out' ? conv.who.get(c.id) || person(c.author) || 'Agent' : person(conv.ticket.contact) || pretty(conv.phone));
+const sender = (conv, c) => (c.direction === 'out' ? conv.who.get(c.id) || person(c.author).replace(/^(Sent from )(SkySwitch)$/, (all, a, b) => a + SDK.app(b)) || 'Agent' : person(conv.ticket.contact) || pretty(conv.phone));
 const initials = name => (/^[+(\d]/.test(name) ? '#' : name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => [...w][0]).join('').toUpperCase());
 // Agents' photos from Desk, by ID and by name. Anyone without one keeps the initials.
 const photos = new Map();
 async function loadPhotos() {
   for (let from = 1; from < 1000; from += 100) {
     const page = (await SDK.desk('/agents', { from, limit: 100 })).data || [];
-    for (const a of page) { let u; try { u = new URL(a.photoURL); } catch (e) { continue; } if (u.protocol === 'https:' && /\.zoho\.com$/.test(u.hostname)) { photos.set(String(a.id), u.href); photos.set(a.name || person(a), u.href); } }
+    for (const a of page) { const u = a.photoURL ? SDK.addresses(a.photoURL) : []; if (u.length) { photos.set(String(a.id), u); photos.set(a.name || person(a), u); } }
     if (page.length < 100) break;
   }
   if (S.conv) drawLog();
 }
-const photoOf = (conv, c) => (c.direction === 'out' ? photos.get(String(conv.whoId.get(c.id) || '')) || photos.get(sender(conv, c)) || '' : '');
-function face(name, photo) {
+const photoOf = (conv, c) => (c.direction === 'out' ? photos.get(String(conv.whoId.get(c.id) || '')) || photos.get(sender(conv, c).replace(/ via (ChatServ|ConnectUC)$/, '')) || [] : []);
+function face(name, photo = []) {
   const box = h('span', { class: 'face', 'aria-hidden': 'true' }, initials(name));
-  if (photo) { const img = h('img', { alt: '' }); img.addEventListener('load', () => box.replaceChildren(img)); img.src = photo; }
+  const left = [...photo]; if (left.length) { const img = h('img', { alt: '' }); img.addEventListener('load', () => box.replaceChildren(img)); img.addEventListener('error', () => { if (left.length) img.src = left.shift(); }); img.src = left.shift(); }
   return box;
 }
 const clock = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -350,16 +356,27 @@ function copyText(text, button) {
 function details(conv, c) {
   const mine = c.direction === 'out', ours = `${conv.cfg.name ? conv.cfg.name + ' ' : ''}${pretty(conv.line)}`, them = pretty(conv.phone), full = S.texts.get(c.id) || { files: [] };
   const rows = [['From', mine ? `${sender(conv, c)}, ${ours}` : `${sender(conv, c)}${sender(conv, c) === them ? '' : ', ' + them}`], ['To', mine ? them : ours], [mine ? 'Sent' : 'Received', new Date(c.createdTime).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' })],
-    ['Status', c.error || (c.status === 'TEST' && 'Test only, not sent') || (/fail/i.test(c.status) ? 'Not sent' : /pending/i.test(c.status) ? 'Sending' : mine ? 'Sent' : 'Received')], ['Ticket', `#${c.ticket.ticketNumber}`], full.files.length && ['Files', full.files.map(f => f.name).join(', ')], !c.local && ['Message ID', c.id]].filter(Boolean);
+    ['Status', c.error || (c.status === 'TEST' && 'Test only, not sent') || (c.went ? 'Sent, although Desk shows an error' : /fail/i.test(c.status) ? 'Not sent' : /pending/i.test(c.status) ? 'Sending' : mine ? 'Sent' : 'Received')], ['Ticket', `#${c.ticket.ticketNumber}`], full.files.length && ['Files', full.files.map(f => f.name).join(', ')], !c.local && ['Message ID', c.id]].filter(Boolean);
   const d = h('dialog', { class: 'details', 'aria-label': 'Message details', onclose: () => d.remove(), onclick: e => { if (e.target === d) d.close(); } }, h('h2', {}, 'Message details'), h('dl', {}, rows.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
     h('div', { class: 'bar' }, h('button', { type: 'button', class: 'tool', onclick: e => copyText(rows.map(r => r.join(': ')).join('\n'), e.currentTarget) }, 'Copy details'), h('button', { type: 'button', class: 'tool', onclick: () => d.close() }, 'Close')));
   document.body.append(d);
   d.showModal();
 }
+// Desk only says "failed". Our own log knows more: the reason, or that the text did go out, so that nobody sends it twice.
+async function explain(conv, c) {
+  try {
+    const f = await SDK.failure(c.id, c.createdTime);
+    if (f.what === 'wait') { setTimeout(() => explain(conv, c), 15000); return; }
+    if (f.what === 'sent') c.went = true;
+    else c.error = f.what === 'refused' ? `Not sent. ${f.why}`.trim() : f.what === 'never' ? 'Not sent. Desk did not pass this text on.' : f.what === 'unsure' ? 'Not clear if this was sent. Check before you send it again.' : '';
+    if (S.conv === conv) drawLog();
+  } catch (e) { console.error(e); }
+}
 // Texts from the same sender are grouped: the first (c.head) shows the name, the last (c.tail) the time and picture.
 function bubble(conv, c) {
-  const mine = c.direction === 'out', have = S.texts.get(c.id), full = have || { text: asText(c.summary || ''), files: [] }, name = sender(conv, c), photo = photoOf(conv, c);
-  const failed = /fail/i.test(c.status || ''), wait = /pending/i.test(c.status || ''), dl = conv.dl.get(c.id), key = [c.id, c.status, dl, name, photo, !!have, c.head, c.tail, c.error].join('|'), old = conv.nodes.get(c.id);
+  const mine = c.direction === 'out', have = S.texts.get(c.id), full = have || { text: words(conv, c, c.summary), files: [] }, name = sender(conv, c), photo = photoOf(conv, c);
+  const failed = /fail/i.test(c.status || '') && !c.went, wait = /pending/i.test(c.status || ''), dl = conv.dl.get(c.id), key = [c.id, c.status, dl, name, photo, !!have, c.head, c.tail, c.error, c.went].join('|'), old = conv.nodes.get(c.id);
+  if (failed && !c.local && !c.asked) { c.asked = true; explain(conv, c); }
   if (old && old.key === key) return old.node; // kept, so pictures are not loaded again
   const expect = !have && Number(c.attachmentCount) > 0, text = (full.files.length || expect) && full.text === '(picture)' ? '' : full.text;
   const node = h('div', { class: 'msg' + (mine ? ' out' : '') + (failed ? ' failed' : '') + (c.tail ? ' tail' : '') },
@@ -368,7 +385,7 @@ function bubble(conv, c) {
       h('div', { class: 'line' }, h('div', { class: 'bubble', title: when(c.createdTime) }, linked(text), expect && h('span', { class: 'ghost picture' }), full.files.map(f => showFile(f, c.ticket.id))),
         h('div', { class: 'acts' }, text && h('button', { type: 'button', 'aria-label': 'Copy text', 'data-tip': 'Copy text', onclick: e => copyText(text, e.currentTarget) }, pic('copy')), h('button', { type: 'button', 'aria-label': 'Details', 'data-tip': 'Details', onclick: () => details(conv, c) }, pic('info')))),
       (c.tail || failed || wait || c.trial || dl === 'unsure') && h('div', { class: 'meta' }, wait ? h('span', { class: 'sending', role: 'status' }, 'Sending', h('i', {}), h('i', {}), h('i', {})) : clock(c.createdTime), c.status === 'TEST' && h('b', { class: 'trial' }, 'Test only, not sent'), mine && !failed && !wait && c.status !== 'TEST' && (dl === 'unsure' ? h('span', { class: 'unsure', title: 'The phone company has not confirmed that this text arrived.' }, 'Sent, not confirmed') : h('span', { class: 'ok', title: dl === 'yes' ? 'Delivered' : 'Sent' }, dl === 'yes' && 'Delivered ', pic('sent'))),
-        failed && h('b', { class: 'bad' }, ' Not sent'), failed && h('button', { type: 'button', class: 'link', onclick: () => again(conv, c) }, 'Try again'), failed && c.local && h('button', { type: 'button', class: 'link', onclick: () => { conv.items.splice(conv.items.indexOf(c), 1); drawLog(); } }, 'Remove'))));
+        failed && h('b', { class: 'bad' }, c.error || 'Not sent'), failed && h('button', { type: 'button', class: 'link', onclick: () => again(conv, c) }, 'Try again'), failed && c.local && h('button', { type: 'button', class: 'link', onclick: () => { conv.items.splice(conv.items.indexOf(c), 1); drawLog(); } }, 'Remove'))));
   conv.nodes.set(c.id, { key, node });
   return node;
 }
@@ -539,7 +556,7 @@ function actions(conv, button) {
     ...(t.assigneeId === S.me.id ? [] : [h('button', { type: 'button', class: 'tpl', onclick: () => patch({ assigneeId: S.me.id }, 'Could not assign the ticket.') }, 'Assign to me')]),
     closed(t) ? h('button', { type: 'button', class: 'tpl', onclick: () => patch({ status: 'Open' }, 'Could not reopen the ticket.') }, 'Reopen ticket') : h('button', { type: 'button', class: 'tpl', onclick: () => patch({ status: 'Closed' }, 'Could not close the ticket.') }, 'Close ticket'),
     CONNECTED && conv.cfg.number && conv.cfg.receiveOnly !== 'on' ? h('button', { type: 'button', class: 'tpl', onclick: () => { done(); autoDialog(conv.line); } }, manualOn(conv.cfg) ? 'Turn off automatic reply' : 'Turn on automatic reply') : '',
-    h('button', { type: 'button', class: 'tpl', onclick: () => { const ok = copyText(conv.items.map(c => `[${new Date(c.createdTime).toLocaleString()}] ${sender(conv, c)}: ${(S.texts.get(c.id) || {}).text || asText(c.summary || '')}`).join('\n'), button); done(); tell(!ok ? 'Could not copy the conversation.' : earlier(conv) ? 'Copied the texts loaded so far. Scroll up first to include older ones.' : 'Conversation copied.'); } }, 'Copy conversation'));
+    h('button', { type: 'button', class: 'tpl', onclick: () => { const ok = copyText(conv.items.map(c => `[${new Date(c.createdTime).toLocaleString()}] ${sender(conv, c)}: ${(S.texts.get(c.id) || {}).text || words(conv, c, c.summary)}`).join('\n'), button); done(); tell(!ok ? 'Could not copy the conversation.' : earlier(conv) ? 'Copied the texts loaded so far. Scroll up first to include older ones.' : 'Conversation copied.'); } }, 'Copy conversation'));
   button.after(box);
   box.querySelector('button').focus();
   const away = e => { if (!box.contains(e.target) && !button.contains(e.target)) { done(); document.removeEventListener('pointerdown', away); } };
@@ -601,16 +618,19 @@ function autoDialog(number) {
 function tell(text) { const old = document.querySelector('.toast'); if (old) old.remove(); const t = h('div', { class: 'toast', role: 'status' }, text); document.body.append(t); setTimeout(() => t.remove(), 5000); }
 function dictate(button, insert) {
   if (S.listen) { S.listen.stop(); return; }
+  // Back to the message box, so the agent can go on typing or press Enter. Not when they clicked somewhere else meanwhile.
+  const back = () => { const box = document.getElementById('text'), at = document.activeElement; if (box && button.isConnected && (!at || at === button || at === document.body)) box.focus(); };
   Media.allow('microphone').then(() => {
     const r = S.listen = new webkitSpeechRecognition();
     r.continuous = true;
     r.lang = navigator.language;
     r.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) insert(e.results[i][0].transcript); };
     r.onerror = e => say('Dictation stopped: ' + e.error);
-    r.onend = () => { S.listen = null; button.setAttribute('aria-pressed', 'false'); button.dataset.tip = 'Dictate'; };
+    r.onend = () => { S.listen = null; button.setAttribute('aria-pressed', 'false'); button.dataset.tip = 'Dictate'; back(); };
     r.start();
     button.setAttribute('aria-pressed', 'true');
     button.dataset.tip = 'Stop dictating';
+    back();
   }).catch(e => say('Could not use the microphone: ' + e.message));
 }
 
@@ -647,12 +667,24 @@ async function deliver(conv, c, text, files) {
   let made;
   try {
     if (files.length && canMedia(conv.cfg)) { files = [await Files.put(files[0], t.id)]; Files.clear(files[0], t.id); }
+    const own = CONNECTED && await SDK.send(t.id, text, S.me, files.length ? files[0].name : '');
+    if (own) {
+      c.status = 'SUCCESS'; S.listed = 0;
+      if (own.added === false) { tell('The text was sent, but Desk did not add it to the ticket.'); if (S.conv === conv) drawLog(); return; }
+      if (own.id) {
+        S.texts.set(own.id, S.texts.get(c.id)); conv.who.set(own.id, S.me.name); conv.whoId.set(own.id, S.me.id);
+        conv.items = conv.items.filter(x => x === c || x.id !== own.id); conv.nodes.delete(c.id); Object.assign(c, { id: own.id, local: false, attachmentCount: files.length });
+      } else conv.items = conv.items.filter(x => x !== c); // Desk shows it with the next refresh
+      if (S.conv === conv) drawLog();
+      setTimeout(refresh, 1500); return;
+    }
+    // The function does not know our own way of sending yet, so this goes out as a reply in Desk.
     const attachmentIds = [];
     for (const file of files) attachmentIds.push((await SDK.desk('/uploads', {}, 'POST', {}, [{ key: 'file', file }])).id);
     const live = await SDK.desk('/tickets/' + t.id);
     const body = { channel: live.channelCode, contentType: 'plainText', content: text || (files.length ? '(picture)' : '') };
     if (attachmentIds.length) Object.assign(body, { attachmentIds, hasAttach: true });
-    // Desk names whoever set up the connection as the sender, so leave the real name for the Reply function to give ChatServ.
+    // Desk names whoever set up the connection as the sender (impersonatedUserId only gives an internal server error on this channel, tried 31 Dec 2026), so leave the real name for the Reply function to give ChatServ.
     conv.said = [...(conv.said || []), text || (files.length ? '(picture)' : '')].slice(-5);
     while (conv.said.length > 1 && JSON.stringify(conv.said).length > SDK.LIMIT - 300) conv.said.shift();
     await SDK.save(`wh_${conv.line}_${conv.phone}`, 'who', { name: S.me.name, texts: conv.said, at: Date.now() }).catch(e => console.error(e));
@@ -673,7 +705,7 @@ async function deliver(conv, c, text, files) {
     setTimeout(refresh, 1500);
   } catch (e) {
     console.error(e);
-    if (!made || !made.id) { c.status = 'FAILED'; c.error = 'Not sent. ' + String((e && e.message) || 'Check your connection.').slice(0, 160); if (S.conv === conv) drawLog(); }
+    if (!made || !made.id) { const m = String((e && e.message) || 'Check your connection.').slice(0, 160); c.status = 'FAILED'; c.error = /not clear/.test(m) ? m : 'Not sent. ' + m; if (S.conv === conv) drawLog(); }
   }
 }
 

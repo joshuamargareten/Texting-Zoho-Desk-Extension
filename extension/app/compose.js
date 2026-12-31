@@ -49,6 +49,7 @@ async function ticketFor(cfg, phone, name, contactId) {
 }
 async function sendNew({ cfg, me, phone, name, contactId, text, wait }) {
   const ticket = await ticketFor(cfg, phone, name, contactId);
+  if (CONNECTED && await SDK.send(ticket.id, text, me)) { if (!ticket.assigneeId) Object.assign(ticket, { assigneeId: me.id, assignee: { id: me.id, name: me.name } }); return { ticket }; }
   await SDK.save(`wh_${cfg.number}_${phone}`, 'who', { name: me.name, texts: [text], at: Date.now() }).catch(e => console.error(e));
   const made = await SDK.desk(`/tickets/${ticket.id}/sendReply`, {}, 'POST', { channel: ticket.channelCode, contentType: 'plainText', content: text });
   if (!made.id) throw new Error('no message ID');
@@ -114,7 +115,7 @@ function composeForm({ settings, templates, me, to, known = [], wait, onsent, on
     if (!message) { foot.textContent = 'Write a message.'; text.focus(); return; }
     go.disabled = true; const label = go.textContent; go.textContent = 'Sending…';
     try { const r = await sendNew({ cfg: cfg(), me, ...who, text: message, wait }); await onsent(r, form); }
-    catch (err) { console.error(err); foot.textContent = 'Not sent. ' + String((err && err.message) || 'Check your connection.').slice(0, 160); }
+    catch (err) { console.error(err); const m = String((err && err.message) || 'Check your connection.').slice(0, 160); foot.textContent = /not clear/.test(m) ? m : 'Not sent. ' + m; }
     go.disabled = false; go.textContent = label;
   } },
     h('div', { class: 'ask' }, h('label', { for: 'nTo' }, 'To'), to ? h('p', { class: 'fixed' }, `${to.name ? to.name + '  ' : ''}${pretty(to.phone)}`) : [box, found]),
