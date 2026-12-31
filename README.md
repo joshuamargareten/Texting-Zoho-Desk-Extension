@@ -146,3 +146,7 @@ Refresh Desk once if you do not see the new screens. If something does not arriv
 4. **Catalyst first:** open the function, click the three dots, then **Update**. Choose connector.zip and save.
 5. **Then Sigma:** open the extension and click the pencil. Choose extension.zip, tick the terms and click **Update**. Then click **Publish**.
 6. **Then Desk:** open the extension under Installed Extensions, click **Update** and accept. Refresh Desk.
+
+## License
+
+You may use, copy and change this code under the [MIT License](LICENSE). It comes without any warranty. The two libraries in `extension/app/lib` have their own licenses: lamejs (LGPL-3.0) and mediabunny (MPL-2.0).
