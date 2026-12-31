@@ -20,6 +20,7 @@ if (mode === 'own') {
   if (bad) stop(bad);
   save('connector.zip', PACK.zip(con)); save('extension.zip', PACK.zip(ext));
 } else if (mode === 'customer') {
-  const all = Object.fromEntries(Object.entries(files).map(([n, b]) => [n, Buffer.from(b).toString('base64')]));
+  // Written backwards, because some internet filters replace pictures they find inside a page.
+  const all = Object.fromEntries(Object.entries(files).map(([n, b]) => [n, [...Buffer.from(b).toString('base64')].reverse().join('')]));
   save('Texting-for-Desk-setup.html', Buffer.from(fs.readFileSync(p('customer/setup.html'), 'utf8').replace('/*PACK*/', () => fs.readFileSync(p('pack.js'), 'utf8')).replace('/*FILES*/null', () => JSON.stringify(all)).replace('__MADE__', new Date().toISOString().slice(0, 10))));
 } else stop('use "own <Catalyst address>" or "customer".');

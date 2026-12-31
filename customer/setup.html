@@ -122,7 +122,7 @@
 </main>
 <script>/*PACK*/</script>
 <script>
-const FILES = Object.fromEntries(Object.entries(/*FILES*/null).map(([n, b]) => [n, Uint8Array.from(atob(b), c => c.charCodeAt(0))]));
+const FILES = Object.fromEntries(Object.entries(/*FILES*/null).map(([n, b]) => [n, Uint8Array.from(atob([...b].reverse().join('')), c => c.charCodeAt(0))]));
 const el = id => document.getElementById(id), say = (id, text, good) => { el(id).textContent = text; el(id).className = 'say ' + (good ? 'good' : 'bad'); };
 const KEEP = ['code', 'json', 'url', 'name'], store = act => { try { return act(localStorage); } catch (e) { return null; } };
 KEEP.forEach(k => { const v = store(l => l.getItem('texting.' + k)); if (v) el(k).value = v; });

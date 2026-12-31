@@ -1,7 +1,7 @@
 // node test/pack.js : checks the files a customer gets from the setup page.
 const assert = require('assert'), fs = require('fs'), path = require('path'), crypto = require('crypto'), PACK = require('../pack.js');
 const page = fs.readFileSync(path.join(__dirname, '../dist/Texting-for-Desk-setup.html'), 'utf8'), start = page.indexOf('Object.entries({') + 15, all = JSON.parse(page.slice(start, page.indexOf('}).map(', start) + 1));
-const files = Object.fromEntries(Object.entries(all).map(([n, b]) => [n, new Uint8Array(Buffer.from(b, 'base64'))])), text = b => Buffer.from(b).toString();
+const files = Object.fromEntries(Object.entries(all).map(([n, b]) => [n, new Uint8Array(Buffer.from([...b].reverse().join(''), 'base64'))])), text = b => Buffer.from(b).toString();
 const secret = 'ab'.repeat(32), sample = '{\n  "connectionLinkName" "textingfordesk",\n  "connectionName": Texting for Desk,\n  "serviceName": "zoho_desk",\n  "userAccess":  false,\n  "sharedBy":  "123456789",\n}', connection = PACK.connectionOf(sample);
 assert.deepEqual([connection.connectionLinkName, connection.sharedBy], ['textingfordesk', '123456789']);
 for (const bad of ['', '{}', 'connectionLinkName']) assert.throws(() => PACK.connectionOf(bad));
