@@ -1,0 +1,11 @@
+{
+  "channel": {
+    "resourceName": "chatservSms",
+    "channelLogoPath": "/app/img/logo.png",
+    "acceptAttachments": true,
+    "updateRecords": false,
+    "contentTypes": ["text/plain"],
+    "includeQuotedMessage": false,
+    "sync": { "push": "__REPLY_URL__" }
+  }
+}

@@ -1,0 +1,410 @@
+// ChatServ SMS: an agent replied in Desk, so send the text through ChatServ.
+// Called by Desk (channel sync.push) for every reply: typed in Desk, typed in our screen, or automatic.
+// All sending rules live here: test mode, STOP, opt-in, footer, MMS. Return type: String.
+// The ChatServ token is never visible here: Zoho fills in {{chatservtoken}} when it makes the request.
+result = Map();
+reply = Map();
+status = "500";
+errorText = "";
+try
+{
+	orgId = data.get("integ_scope_id").toString();
+	installId = data.get("service_app_id").toString();
+	desk = "https://desk.zoho.com/api/v1";
+	store = desk + "/installedExtensions/" + installId + "/storage";
+	head = Map();
+	head.put("orgId",orgId);
+	payload = data.get("payload").toString().toMap();
+	resource = payload.get("resource").toString().toMap();
+	params = data.get("parameters").toString().toMap();
+	securityContext = ifnull(params.get("securityContext"),"").toString();
+	threadId = resource.get("id").toString();
+	// Desk hands over a reply as HTML: line breaks are <br>, and & < > " can be written as codes, even twice (&amp;lt;). A phone needs plain text.
+	text = ifnull(resource.get("content"),"").toString();
+	text = text.replaceAll("\r?\n?<[Bb][Rr] ?/?>\r?\n?","\n");
+	text = text.replaceAll("&amp;","&").replaceAll("&nbsp;"," ").replaceAll("&lt;","<").replaceAll("&gt;",">").replaceAll("&quot;","\"").replaceAll("&#0?39;","'").replaceAll("&amp;","&").trim();
+	parent = ifnull(resource.get("extParentId"),"").toString();
+	// ticket IDs look like sms_<contact number>_<our number>_<count>
+	parts = parent.toList("_");
+	settings = Map();
+	saved = invokeurl
+	[
+		url :store + "?key=settings"
+		type :GET
+		headers:head
+		connection:"zohodesk2"
+		detailed:true
+	];
+	if(saved.get("responseCode") == 200)
+	{
+		rows = saved.get("responseText").toString().toMap().get("data");
+		for each  row in rows
+		{
+			settings = row.get("value").toString().toMap();
+		}
+	}
+	phone = "";
+	line = "";
+	if(parts.size() == 4)
+	{
+		phone = parts.get(1).toString();
+		line = parts.get(2).toString();
+	}
+	cfg = Map();
+	lines = ifnull(settings.get("lines"),List());
+	for each  item in lines
+	{
+		if(ifnull(item.get("number"),"").toString() == line)
+		{
+			cfg = item;
+		}
+	}
+	channelId = ifnull(cfg.get("channelId"),"").toString();
+	provider = ifnull(cfg.get("provider"),"chatserv").toString();
+	allowed = ifnull(settings.get("testNumbers"),"").toString().replaceAll("[^0-9,]","");
+	hasFiles = ifnull(resource.get("hasAttach"),false).toString();
+	// The connector adds a locked link to the file, when it was sent from our own screen.
+	fileLink = ifnull(resource.get("fileLink"),"").toString();
+	if(hasFiles == "true" && text == "(picture)")
+	{
+		text = "";
+	}
+	if(parts.size() != 4 || parts.get(0) != "sms")
+	{
+		errorText = "This ticket has no phone number to text.";
+	}
+	else if(ifnull(cfg.get("receiveOnly"),"off").toString() == "on")
+	{
+		errorText = "This phone number only receives texts. Sending is switched off in the settings.";
+	}
+	else if(cfg.get("number") == null || provider == "chatserv" && channelId == "")
+	{
+		errorText = "This phone number is not set up in the extension settings.";
+	}
+	else if(securityContext == "")
+	{
+		errorText = "Desk did not include its security context.";
+	}
+	else if(hasFiles == "true" && provider != "skyswitch")
+	{
+		// Each provider that can send files gets its branch here. ChatServ's documented API has none.
+		errorText = "This provider cannot send pictures or files yet.";
+	}
+	else if(hasFiles == "true" && ifnull(cfg.get("mms"),"off").toString() != "on")
+	{
+		errorText = "Sending pictures is switched off for this number.";
+	}
+	else if(hasFiles == "true" && fileLink == "")
+	{
+		errorText = "Pictures can only be sent from the Texts tab or the Text Inbox, one for each text.";
+	}
+	else if(provider != "chatserv" && provider != "skyswitch")
+	{
+		errorText = "This provider is not connected yet.";
+	}
+	else if(text == "" && hasFiles != "true")
+	{
+		errorText = "The text is empty.";
+	}
+	else
+	{
+		// Has this person agreed to texts, or asked us to stop?
+		consentKey = "op_" + line + "_" + phone;
+		consent = Map();
+		consentRead = invokeurl
+		[
+			url :store + "?key=" + consentKey
+			type :GET
+			headers:head
+			connection:"zohodesk2"
+			detailed:true
+		];
+		consentCode = consentRead.get("responseCode");
+		if(consentCode == 200)
+		{
+			rows = consentRead.get("responseText").toString().toMap().get("data");
+			for each  row in rows
+			{
+				consent = row.get("value").toString().toMap();
+			}
+		}
+		agreed = ifnull(consent.get("state"),"none").toString();
+		askText = ifnull(cfg.get("optAsk"),"").toString().trim();
+		optIn = ifnull(cfg.get("optIn"),"off").toString();
+		if(provider == "skyswitch")
+		{
+			// SkySwitch looks after opt-in and opt-out itself and does not deliver a text it may not.
+			agreed = "none";
+			askText = "";
+			optIn = "off";
+		}
+		// Was this one written by an automatic rule? The incoming function leaves a note first.
+		automatic = false;
+		noteRead = invokeurl
+		[
+			url :store + "?key=au_" + line + "_" + phone
+			type :GET
+			headers:head
+			connection:"zohodesk2"
+			detailed:true
+		];
+		if(noteRead.get("responseCode") == 200)
+		{
+			rows = noteRead.get("responseText").toString().toMap().get("data");
+			for each  row in rows
+			{
+				note = row.get("value").toString().toMap();
+				noteAge = zoho.currenttime.toLong() - note.get("at").toString().toLong();
+				if(noteAge < 300000 && note.get("text").toString().trim() == text)
+				{
+					automatic = true;
+				}
+			}
+		}
+		// The answer to HELP is allowed always, also after STOP.
+		helpText = ifnull(cfg.get("helpText"),"").toString().trim();
+		helping = automatic && helpText != "" && text == helpText;
+		if(allowed != "" && !allowed.toList(",").contains(phone))
+		{
+			errorText = "Test mode: this number is not on the test list.";
+		}
+		else if(consentCode != 200 && consentCode != 204 && consentCode != 404)
+		{
+			errorText = "Could not check whether this person allows texts. Try again.";
+		}
+		else if(agreed == "out" && !helping)
+		{
+			errorText = "This person texted STOP. They must text START before you can text them.";
+		}
+		else if(optIn == "on" && agreed != "in" && !helping && (askText == "" || text != askText))
+		{
+			errorText = "This person has not agreed to texts yet. Send the agreement message first.";
+		}
+		else
+		{
+			// The agent's name for ChatServ. Our screen leaves a note with the real name; for Desk's own Reply button, Desk tells us.
+			fromName = "";
+			if(automatic)
+			{
+				fromName = "Zoho Desk Auto Reply";
+			}
+			else
+			{
+				whoRead = invokeurl
+				[
+					url :store + "?key=wh_" + line + "_" + phone
+					type :GET
+					headers:head
+					connection:"zohodesk2"
+					detailed:true
+				];
+				if(whoRead.get("responseCode") == 200)
+				{
+					rows = whoRead.get("responseText").toString().toMap().get("data");
+					for each  row in rows
+					{
+						who = row.get("value").toString().toMap();
+						whoAge = zoho.currenttime.toLong() - who.get("at").toString().toLong();
+						if(whoAge < 300000 && ifnull(who.get("texts"),List()).contains(text))
+						{
+							fromName = ifnull(who.get("name"),"").toString().trim();
+						}
+					}
+				}
+				if(fromName == "")
+				{
+					author = ifnull(resource.get("author"),Map()).toString().toMap();
+					fromName = ifnull(author.get("name"),"").toString().trim();
+				}
+			}
+			if(fromName.length() > 32)
+			{
+				fromName = fromName.subString(0,32);
+			}
+			askingNow = askText != "" && text == askText;
+			footer = ifnull(cfg.get("footer"),"none").toString();
+			footerText = ifnull(cfg.get("footerText"),"").toString().trim();
+			firstText = ifnull(consent.get("sent"),"").toString() != "yes";
+			if(footerText != "" && !text.contains(footerText))
+			{
+				if(footer == "always" || footer == "auto" && automatic || footer == "first" && firstText)
+				{
+					text = text + "\n" + footerText;
+				}
+			}
+			providerName = "ChatServ";
+			isSky = provider == "skyswitch";
+			if(isSky)
+			{
+				providerName = "SkySwitch";
+			}
+			// Remember this text first, so ChatServ's copy of it is not added to the ticket again.
+			echoValue = Map();
+			echoValue.put("text",text);
+			echoValue.put("at",zoho.currenttime.toLong());
+			echoValue.put("messageId","");
+			echo = Map();
+			echo.put("key","echo_" + threadId);
+			echo.put("queriableValue","echo_" + phone);
+			echo.put("value",echoValue);
+			echoSaved = invokeurl
+			[
+				url :store
+				type :POST
+				parameters:echo.toString()
+				headers:head
+				content-type:"application/json"
+				connection:"zohodesk2"
+				detailed:true
+			];
+			body = Map();
+			targets = List();
+			targets.add("+" + phone);
+			sendHead = Map();
+			if(isSky)
+			{
+				// The same reply always gives the same ID, so SkySwitch never sends it twice.
+				mix = zoho.encryption.hmacsha256("reply",installId + "_" + threadId,"hex").toString();
+				uuid = mix.subString(0,8) + "-" + mix.subString(8,12) + "-4" + mix.subString(13,16) + "-8" + mix.subString(17,20) + "-" + mix.subString(20,32);
+				sendUrl = "https://developers.theteklink.com/v1/messages";
+				body.put("from","+" + line);
+				body.put("to",targets);
+				body.put("body",text);
+				if(fileLink != "")
+				{
+					files = List();
+					files.add(fileLink);
+					body.put("media",files);
+				}
+				body.put("reference",uuid);
+				sendHead.put("Idempotency-Key",uuid);
+			}
+			else
+			{
+				sendUrl = "https://sms.theteklink.com/api/v1/channels/" + channelId + "/messages";
+				body.put("targets",targets);
+				body.put("message_text",text);
+				if(fromName != "")
+				{
+					body.put("from_name",fromName);
+				}
+			}
+			// Account 1 is {{chatservtoken}}, account 2 is {{chatservtoken2}}, and so on.
+			account = ifnull(cfg.get("account"),"1").toString().replaceAll("[^0-9]","");
+			if(account == "1")
+			{
+				account = "";
+			}
+			sendHead.put("Authorization","Bearer {{chatservtoken" + account + "}}");
+			sendHead.put("Content-Type","application/json");
+			sendHead.put("Accept","application/json");
+			postBody = body.toString();
+			headerText = sendHead.toString();
+			toHash = "requestURL=" + sendUrl + "&requestType=POST&postBody=" + postBody + "&headers=" + headerText;
+			form = Map();
+			form.put("securityContext",securityContext);
+			form.put("requestURL",sendUrl);
+			form.put("requestType","POST");
+			form.put("postBody",postBody);
+			form.put("headers",headerText);
+			invokeHead = Map();
+			invokeHead.put("HASH",zoho.encryption.hmacsha256("__EXTENSION_SECRET__",toHash,"hex"));
+			sent = invokeurl
+			[
+				url :desk + "/invoke?orgId=" + orgId
+				type :POST
+				parameters:form
+				headers:invokeHead
+				detailed:true
+			];
+			if(sent.get("responseCode") != 200)
+			{
+				errorText = "Zoho could not reach " + providerName + " (" + sent.get("responseCode") + ").";
+				info sent.get("responseText");
+			}
+			else
+			{
+				outer = sent.get("responseText").toString().toMap();
+				code = ifnull(outer.get("statusCode"),"").toString();
+				answer = ifnull(outer.get("response"),"").toString();
+				info providerName + " answered " + code;
+				if(code != "200" && code != "201")
+				{
+					errorText = providerName + " refused the text (" + code + ").";
+					if(isSky)
+					{
+						if(answer.contains("message_sender_not_assigned"))
+						{
+							errorText = "This phone number is not allowed to send texts on this SkySwitch account.";
+						}
+						else if(answer.contains("entitlement_disabled") || answer.contains("missing_scope"))
+						{
+							errorText = "The SkySwitch key is not allowed to send texts.";
+						}
+						else if(code == "401")
+						{
+							errorText = "SkySwitch did not accept the saved key. Check it in the settings.";
+						}
+						else if(code == "429")
+						{
+							errorText = "SkySwitch is receiving too many texts right now. Try again in a minute.";
+						}
+					}
+					info answer;
+				}
+				else if(answer.contains("\"success\":false") || answer.contains("\"success\": false"))
+				{
+					// ChatServ answers 200 even when a filter stops the text
+					errorText = "ChatServ did not send the text.";
+					info answer;
+				}
+				else
+				{
+					status = "200";
+					if(firstText || askingNow && agreed == "none")
+					{
+						if(askingNow && agreed == "none")
+						{
+							consent.put("state","asked");
+							consent.put("at",zoho.currenttime.toLong());
+						}
+						consent.put("sent","yes");
+						consentRow = Map();
+						consentRow.put("key",consentKey);
+						consentRow.put("queriableValue","op");
+						consentRow.put("value",consent);
+						consentSaved = invokeurl
+						[
+							url :store
+							type :POST
+							parameters:consentRow.toString()
+							headers:head
+							content-type:"application/json"
+							connection:"zohodesk2"
+							detailed:true
+						];
+					}
+				}
+			}
+		}
+	}
+	if(status == "200")
+	{
+		reply.put("extId","desk_" + threadId);
+		reply.put("canReply",true);
+	}
+}
+catch (e)
+{
+	errorText = "Unexpected problem while sending.";
+	info e;
+}
+if(status != "200")
+{
+	info errorText;
+	reply.put("message",errorText);
+}
+result.put("statusCode",status);
+result.put("contentType","application/json");
+result.put("message",reply);
+return result;

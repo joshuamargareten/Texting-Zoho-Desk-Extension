@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Text message settings</title>
+<style>
+  /* Sizes and colours follow Desk's own Setup > Instant Messaging > WhatsApp pages. */
+  :root { --ink: #000; --soft: #5a616f; --blue: #0a73eb; --line: #ebf0f5; --edge: #d5dde7; --band: #f6f8fb; --red: #de3535; --green: #1f8f37; }
+  * { box-sizing: border-box; } [hidden] { display: none !important; }
+  body { margin: 0; font: 14px/1.4 'Zoho Puvi', Lato, system-ui, sans-serif; color: var(--ink); background: #fff; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  h2, h3, p { margin: 0; }
+  .band { background: var(--band); padding: 20px 25px 0; }
+  .band h2 { font-size: 14px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; } .band p { font-size: 13px; margin: 6px 0 12px; }
+  .top { display: flex; gap: 16px; justify-content: space-between; align-items: flex-start; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 4px 22px; } .tabs button { border: 0; background: none; padding: 9px 2px; font-size: 11px; letter-spacing: .6px; text-transform: uppercase; color: var(--soft); border-bottom: 2px solid transparent; cursor: pointer; } .tabs button[aria-selected=true] { color: var(--ink); border-color: var(--soft); }
+  .title { display: flex; gap: 12px; align-items: center; padding: 12px 25px; border-bottom: 1px solid var(--line); font-size: 16px; }
+  .square { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 1px solid var(--edge); border-radius: 4px; background: #fff; cursor: pointer; }
+  .unsaved { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 8px 25px; background: #fff6de; }
+  #view { padding: 20px 25px 40px; }
+  .wide { overflow-x: auto; margin: -20px -25px 0; } table { width: 100%; border-collapse: collapse; } th { text-align: left; font-weight: 400; font-size: 13px; text-transform: uppercase; color: var(--soft); padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; } td { padding: 11px 12px; border-bottom: 1px solid var(--line); } th:first-child, td:first-child { padding-left: 25px; }
+  tbody tr:hover { background: var(--band); } .name { border: 0; background: none; padding: 0; font-weight: 600; cursor: pointer; text-align: left; } .name:hover { color: var(--blue); }
+  .chip { display: inline-block; padding: 3px 9px; border-radius: 12px; background: #ebeff3; font-size: 13px; white-space: nowrap; } .chip.on { background: #eef9f1; color: var(--green); }
+  .steps p { margin: 0 0 6px; } .steps ol { margin: 0; padding-left: 20px; } .steps li { margin-bottom: 4px; } .card .steps b { display: inline; font-size: inherit; font-weight: 600; }
+  .ask1 { margin: 4px 0 14px; font-size: 16px; font-weight: 600; } .picks { display: grid; gap: 10px; max-width: 560px; margin-bottom: 12px; } .pick1 { display: flex; gap: 14px; align-items: center; width: 100%; padding: 14px 16px; border: 1px solid var(--edge); border-radius: 6px; background: #fff; text-align: left; cursor: pointer; font: inherit; } .pick1:hover, .pick1:focus-visible { border-color: var(--blue); background: #f6faff; } .pick1 > svg { width: 22px; height: 22px; flex: none; } .pick1 .text { flex: 1; min-width: 0; } .pick1 .text b, .pick1 .text span { display: block; }
+  .card { border: 1px solid var(--line); border-radius: 4px; margin-bottom: 10px; }
+  .card > button { display: flex; gap: 16px; align-items: center; width: 100%; padding: 18px 20px; border: 0; border-radius: 4px; background: none; text-align: left; cursor: pointer; } .card > button:hover, .card > button[aria-expanded=true] { background: var(--band); }
+  .card .text { flex: 1; min-width: 0; } .card b { display: block; font-size: 16px; font-weight: 600; } .card .text span { display: block; color: var(--soft); margin-top: 6px; } .card svg { width: 20px; height: 20px; flex: none; }
+  .card [aria-expanded=true] .square svg { transform: rotate(90deg); } .square svg { width: 14px !important; height: 14px !important; }
+  .body { padding: 20px 25px 22px; }
+  .field { margin: 0 0 24px; } .field > label { display: block; } .field.must > label { color: var(--red); }
+  .field > input, .field > select, .hook input { width: 320px; max-width: 100%; height: 32px; padding: 0; border: 0; border-bottom: 1px solid var(--edge); border-radius: 0; background: transparent; } .field > textarea { width: 520px; max-width: 100%; min-height: 76px; margin-top: 6px; padding: 8px 10px; border: 1px solid var(--edge); border-radius: 4px; resize: vertical; }
+  input:hover, select:hover { border-color: #a9b8ca; } input:focus, select:focus, textarea:focus { outline: 0; border-color: var(--blue); } input[type=password] { letter-spacing: 1px; }
+  .muted { color: var(--soft); font-size: 13px; margin-top: 4px; } .bad { color: var(--red); } .good { color: var(--green); }
+  .switch { display: flex; gap: 12px; align-items: flex-start; margin: 0 0 24px; } .switch input { appearance: none; flex: none; width: 28px; height: 16px; margin: 2px 0 0; border-radius: 8px; background: #b6c0cc; position: relative; cursor: pointer; } .switch input::before { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: left .15s; } .switch input:checked { background: #25a53f; } .switch input:checked::before { left: 14px; } .switch input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .do { min-width: 84px; padding: 5px 15px; font-size: 13px; font-weight: 600; border: 1px solid var(--edge); border-radius: 4px; background: #fff; color: var(--soft); cursor: pointer; } .do.main { background: var(--blue); border-color: var(--blue); color: #fff; } .do.line { color: var(--blue); border-color: var(--blue); } .do:disabled { opacity: .4; cursor: default; }
+  .acts { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; } .acts .remove { margin-left: auto; border: 0; background: none; color: var(--red); cursor: pointer; }
+  .hook { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; } .hook input { width: 420px; }
+  .places { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; } .places .muted { margin: 0; } .places button { padding: 2px 10px; border: 1px solid var(--edge); border-radius: 12px; background: #fff; color: var(--blue); font-size: 12px; cursor: pointer; } .places button:hover { background: #f1f7fe; }
+  .tested { margin: 0 0 24px; }
+  .week { margin-top: 8px; } .wrow { display: grid; grid-template-columns: 150px 1fr; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); max-width: 760px; } .wrow:last-child { border: 0; }
+  .switch.dayname { margin: 6px 0 0; cursor: pointer; } .shut { margin: 8px 0 0; } .slot { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; } .slot + .slot { margin-top: 6px; } .slot .muted { margin: 0; }
+  .slot select { width: 120px; height: 32px; border: 0; border-bottom: 1px solid var(--edge); background: transparent; } .small { border: 0; background: none; padding: 2px 4px; color: var(--blue); font-size: 13px; cursor: pointer; } .small:hover { text-decoration: underline; }
+  @media (max-width: 620px) { .wrow { grid-template-columns: 1fr; gap: 6px; } }
+  .logbar { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: flex-end; } .logbar label { display: grid; gap: 4px; color: var(--soft); font-size: 13px; } .logbar input, .logbar select { height: 32px; min-width: 150px; border: 0; border-bottom: 1px solid var(--edge); background: transparent; color: var(--ink); font-size: 14px; } #log { margin-top: 16px; } .logs { margin-top: 0; } .logs td { vertical-align: top; font-size: 13px; } .logs td:first-child, .logs td:nth-child(2) { white-space: nowrap; } .logs .what { max-width: 340px; overflow-wrap: anywhere; } .logs td.muted { margin: 0; } .way { display: inline-block; width: 38px; color: var(--soft); }
+  .copies { margin-top: 24px; } .copies .acts { margin-top: 8px; }
+  .none { border: 1px solid var(--line); border-radius: 4px; padding: 60px 20px; text-align: center; } .none b { display: block; font-size: 18px; margin-bottom: 8px; } .none p { color: var(--soft); margin-bottom: 16px; }
+  button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<header id="head"></header>
+<div class="unsaved" id="unsaved" hidden></div>
+<main id="view"><p class="muted" role="status">Loading…</p></main>
+<script src="https://js.zohostatic.com/support/developer_sdk/v1/js/ZohoDeskClientSDK.min.js"></script>
+<script src="common.js"></script>
+<script src="settings.js"></script>
+</body>
+</html>

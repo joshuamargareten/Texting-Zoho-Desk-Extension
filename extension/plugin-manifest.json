@@ -1,0 +1,270 @@
+{
+  "locale": [
+    "en"
+  ],
+  "service": "DESK",
+  "storage": true,
+  "type": "org",
+  "secret": "__EXTENSION_SECRET__",
+  "whiteListedDomains": [
+    "https://desk.zoho.com",
+    "https://sms.theteklink.com",
+    "https://developers.theteklink.com",
+    "https://__CONNECTOR_HOST__"
+  ],
+  "modules": {
+    "widgets": [
+      {
+        "location": "desk.ticket.detail.subtab",
+        "url": "/app/conversation.html",
+        "name": "Texts",
+        "title": "Texts",
+        "logo": "/app/img/logo.png",
+        "icon": "/app/img/icon.png"
+      },
+      {
+        "location": "desk.contact.detail.rightpanel",
+        "url": "/app/contact.html",
+        "name": "Contact texts",
+        "title": "Texts",
+        "logo": "/app/img/logo.png",
+        "icon": "/app/img/icon.png"
+      },
+      {
+        "location": "desk.topband",
+        "url": "/app/inbox.html",
+        "name": "Text inbox",
+        "title": "Text inbox",
+        "logo": "/app/img/logo.png",
+        "icon": "/app/img/icon.png"
+      },
+      {
+        "location": "desk.extension.preference",
+        "url": "/app/settings.html",
+        "name": "Text message settings",
+        "title": "Text message settings",
+        "logo": "/app/img/logo.png",
+        "icon": "/app/img/icon.png"
+      },
+      {
+        "location": "desk.background",
+        "url": "/app/background.html",
+        "name": "Open texts",
+        "logo": "/app/img/logo.png",
+        "icon": "/app/img/icon.png"
+      }
+    ]
+  },
+  "cspDomains": {
+    "connect-src": []
+  },
+  "zohoAuthorisation": {},
+  "connectors": [],
+  "config": [
+    {
+      "name": "chatservtoken",
+      "displayName": "Texting account key",
+      "description": "API key or token with permission to send messages. It is hidden after you save it.",
+      "type": "text",
+      "mandatory": false,
+      "secure": true,
+      "userdefined": false,
+      "authType": "org"
+    },
+    {
+      "name": "chatservtoken2",
+      "displayName": "Texting account key 2",
+      "description": "API key or token with permission to send messages. It is hidden after you save it.",
+      "type": "text",
+      "mandatory": false,
+      "secure": true,
+      "userdefined": false,
+      "authType": "org"
+    },
+    {
+      "name": "chatservtoken3",
+      "displayName": "Texting account key 3",
+      "description": "API key or token with permission to send messages. It is hidden after you save it.",
+      "type": "text",
+      "mandatory": false,
+      "secure": true,
+      "userdefined": false,
+      "authType": "org"
+    },
+    {
+      "name": "chatservtoken4",
+      "displayName": "Texting account key 4",
+      "description": "API key or token with permission to send messages. It is hidden after you save it.",
+      "type": "text",
+      "mandatory": false,
+      "secure": true,
+      "userdefined": false,
+      "authType": "org"
+    },
+    {
+      "name": "chatservtoken5",
+      "displayName": "Texting account key 5",
+      "description": "API key or token with permission to send messages. It is hidden after you save it.",
+      "type": "text",
+      "mandatory": false,
+      "secure": true,
+      "userdefined": false,
+      "authType": "org"
+    },
+    {
+      "name": "chatservtoken6",
+      "displayName": "Texting account key 6",
+      "description": "API key or token with permission to send messages. It is hidden after you save it.",
+      "type": "text",
+      "mandatory": false,
+      "secure": true,
+      "userdefined": false,
+      "authType": "org"
+    },
+    {
+      "name": "chatservtoken7",
+      "displayName": "Texting account key 7",
+      "description": "API key or token with permission to send messages. It is hidden after you save it.",
+      "type": "text",
+      "mandatory": false,
+      "secure": true,
+      "userdefined": false,
+      "authType": "org"
+    },
+    {
+      "name": "chatservtoken8",
+      "displayName": "Texting account key 8",
+      "description": "API key or token with permission to send messages. It is hidden after you save it.",
+      "type": "text",
+      "mandatory": false,
+      "secure": true,
+      "userdefined": false,
+      "authType": "org"
+    },
+    {
+      "name": "chatservtoken9",
+      "displayName": "Texting account key 9",
+      "description": "API key or token with permission to send messages. It is hidden after you save it.",
+      "type": "text",
+      "mandatory": false,
+      "secure": true,
+      "userdefined": false,
+      "authType": "org"
+    },
+    {
+      "name": "chatservtoken10",
+      "displayName": "Texting account key 10",
+      "description": "API key or token with permission to send messages. It is hidden after you save it.",
+      "type": "text",
+      "mandatory": false,
+      "secure": true,
+      "userdefined": false,
+      "authType": "org"
+    },
+    {
+      "name": "chatservtoken11",
+      "displayName": "Texting account key 11",
+      "description": "API key or token with permission to send messages. It is hidden after you save it.",
+      "type": "text",
+      "mandatory": false,
+      "secure": true,
+      "userdefined": false,
+      "authType": "org"
+    },
+    {
+      "name": "chatservtoken12",
+      "displayName": "Texting account key 12",
+      "description": "API key or token with permission to send messages. It is hidden after you save it.",
+      "type": "text",
+      "mandatory": false,
+      "secure": true,
+      "userdefined": false,
+      "authType": "org"
+    },
+    {
+      "name": "chatservtoken13",
+      "displayName": "Texting account key 13",
+      "description": "API key or token with permission to send messages. It is hidden after you save it.",
+      "type": "text",
+      "mandatory": false,
+      "secure": true,
+      "userdefined": false,
+      "authType": "org"
+    },
+    {
+      "name": "chatservtoken14",
+      "displayName": "Texting account key 14",
+      "description": "API key or token with permission to send messages. It is hidden after you save it.",
+      "type": "text",
+      "mandatory": false,
+      "secure": true,
+      "userdefined": false,
+      "authType": "org"
+    },
+    {
+      "name": "chatservtoken15",
+      "displayName": "Texting account key 15",
+      "description": "API key or token with permission to send messages. It is hidden after you save it.",
+      "type": "text",
+      "mandatory": false,
+      "secure": true,
+      "userdefined": false,
+      "authType": "org"
+    },
+    {
+      "name": "chatservtoken16",
+      "displayName": "Texting account key 16",
+      "description": "API key or token with permission to send messages. It is hidden after you save it.",
+      "type": "text",
+      "mandatory": false,
+      "secure": true,
+      "userdefined": false,
+      "authType": "org"
+    },
+    {
+      "name": "chatservtoken17",
+      "displayName": "Texting account key 17",
+      "description": "API key or token with permission to send messages. It is hidden after you save it.",
+      "type": "text",
+      "mandatory": false,
+      "secure": true,
+      "userdefined": false,
+      "authType": "org"
+    },
+    {
+      "name": "chatservtoken18",
+      "displayName": "Texting account key 18",
+      "description": "API key or token with permission to send messages. It is hidden after you save it.",
+      "type": "text",
+      "mandatory": false,
+      "secure": true,
+      "userdefined": false,
+      "authType": "org"
+    },
+    {
+      "name": "chatservtoken19",
+      "displayName": "Texting account key 19",
+      "description": "API key or token with permission to send messages. It is hidden after you save it.",
+      "type": "text",
+      "mandatory": false,
+      "secure": true,
+      "userdefined": false,
+      "authType": "org"
+    },
+    {
+      "name": "chatservtoken20",
+      "displayName": "Texting account key 20",
+      "description": "API key or token with permission to send messages. It is hidden after you save it.",
+      "type": "text",
+      "mandatory": false,
+      "secure": true,
+      "userdefined": false,
+      "authType": "org"
+    }
+  ],
+  "moduleSupport": false,
+  "devicePermissions": [
+    "camera",
+    "microphone"
+  ]
+}

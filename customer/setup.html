@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up Texting for Zoho Desk</title>
+<style>
+  :root { --ink: #1b2430; --soft: #5a6472; --blue: #0a6bdc; --line: #dfe5ec; --red: #c62828; --green: #1b7f35; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.55 system-ui, sans-serif; color: var(--ink); background: #f5f7fa; }
+  main { max-width: 820px; margin: 0 auto; padding: 32px 20px 80px; }
+  h1 { font-size: 28px; line-height: 1.2; margin: 0 0 8px; } h2 { font-size: 19px; margin: 0 0 10px; } p { margin: 0 0 12px; }
+  section { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 22px 24px; margin: 18px 0; }
+  ol, ul { margin: 0 0 14px; padding-left: 24px; } li { margin-bottom: 6px; }
+  label { display: block; font-weight: 600; margin: 14px 0 4px; }
+  input, textarea { width: 100%; font: inherit; padding: 9px 11px; border: 1px solid #b8c2ce; border-radius: 6px; } textarea { min-height: 120px; font: 13px/1.5 ui-monospace, Consolas, monospace; }
+  input:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  button { font: inherit; font-weight: 600; padding: 9px 18px; border-radius: 6px; border: 1px solid var(--blue); background: var(--blue); color: #fff; cursor: pointer; } button.plain { background: #fff; color: var(--blue); }
+  .say { margin: 10px 0 0; min-height: 1.5em; } .good { color: var(--green); } .bad { color: var(--red); } .soft { color: var(--soft); font-size: 14px; }
+  code { font: 14px ui-monospace, Consolas, monospace; background: #eef2f6; padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; } .scopes { columns: 2; list-style: none; padding: 0; } a { color: var(--blue); }
+  @media (max-width: 560px) { .scopes { columns: 1; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Set up Texting for Zoho Desk</h1>
+<p>Send and receive SMS and pictures in Zoho Desk. Everything runs in your own Zoho account. This page makes the two files you need. It works on this computer only and sends nothing anywhere.</p>
+<p>The <a href="https://github.com/joshuamargareten/Texting-Zoho-Desk-Extension#readme" target="_blank" rel="noopener">guide with pictures</a> shows each step.</p>
+<p class="soft">You need to be an administrator in Zoho Desk. Made on __MADE__.</p>
+
+<section>
+<h2>Before you start</h2>
+<ul>
+  <li>For SkySwitch numbers: a Teklink API key that is allowed to send texts (starts with <code>tk_live_</code>), and access to the SkySwitch Phone Numbers portal.</li>
+  <li>For ChatServ numbers: an API token and the long channel ID.</li>
+  <li>If you have a Zoho Desk sandbox, set it up there first.</li>
+</ul>
+<h2>Your setup code</h2>
+<p>It ties your two files together. Save it in your password manager: you need the same code for every update. Never share it.</p>
+<label for="code">Setup code</label>
+<input id="code" autocomplete="off" spellcheck="false">
+<p class="soft">Updating? Replace this code with the one you saved.</p>
+<p><button type="button" class="plain" id="copy">Copy the code</button></p>
+<p class="say" id="codeSay" role="status"></p>
+</section>
+
+<section>
+<h2>1. Connect Zoho Sigma to Desk</h2>
+<ol>
+  <li>Open <a href="https://sigma.zoho.com" target="_blank" rel="noopener">sigma.zoho.com</a> and create a workspace if you have none.</li>
+  <li>Go to <b>Connections</b>. Choose the service <b>Zoho Desk</b> and your organization.</li>
+  <li>Under <b>Default Services</b>, open <b>Zoho Desk</b> and click <b>Create Connection</b>.</li>
+  <li>Give it a name, for example <code>Texting for Desk</code>.</li>
+  <li>Switch <b>Use Credentials Of Login User</b> off. The switch turns grey. The word next to it still says "Yes", and that is fine.</li>
+  <li>Tick these permissions, then click <b>Create And Connect</b>:</li>
+</ol>
+<ul class="scopes" id="scopes"></ul>
+<ol start="7"><li>In the window that opens, choose your Desk organization, submit, tick the box and accept. Zoho may ask you to verify that it is you. If it did, click <b>Connect</b> again. The status must say <b>Connected</b>.</li>
+<li>On the connection's page, open the <b>JSON</b> tab under Sample Code. Copy all of it and paste it here:</li></ol>
+<label for="json">JSON sample of the connection</label>
+<textarea id="json" spellcheck="false"></textarea>
+<p class="say" id="jsonSay" role="status"></p>
+</section>
+
+<section>
+<h2>2. Put the connector in Zoho Catalyst</h2>
+<p><button type="button" id="getConnector">Download connector.zip</button></p>
+<p class="say" id="connectorSay" role="status"></p>
+<ol>
+  <li>Open <a href="https://catalyst.zoho.com" target="_blank" rel="noopener">catalyst.zoho.com</a> and create a project. Use a short name, such as <code>texting</code>. It cannot be changed later, and a long name can make the address too long for SkySwitch.</li>
+  <li>Open <b>Serverless &gt; Functions</b> and click <b>Create Function</b>. Click the tab <b>Editor</b> at the top of the window.</li>
+  <li>Function Type: <b>Advanced I/O</b>. Function Name: <code>chatserv_connector</code>. Stack: <b>Node 24</b>. Bundle: the file connector.zip. Do not unzip it. Click <b>Create</b>.</li>
+  <li>Open the function and copy its <b>Invocation URL</b>.</li>
+</ol>
+<label for="url">Invocation URL</label>
+<input id="url" autocomplete="off" spellcheck="false" placeholder="https://texting-123456789.development.catalystserverless.com/server/chatserv_connector/">
+<p class="say" id="urlSay" role="status"></p>
+<p class="soft">Add a second administrator in Catalyst under Settings &gt; Collaborators, so the connector does not depend on one person.</p>
+</section>
+
+<section>
+<h2>3. Install the extension</h2>
+<label for="name">Name of the extension</label>
+<input id="name" value="Texting for Desk" maxlength="40">
+<p class="soft">Use exactly the same name in Sigma.</p>
+<p><button type="button" id="getExtension">Download extension.zip</button></p>
+<p class="say" id="extensionSay" role="status"></p>
+<ol>
+  <li>In Sigma, open <b>Extensions</b> and click <b>New Extension</b>. Enter that name and a description.</li>
+  <li>Under <b>Service</b>, click the green chair, the second icon. It must be <b>Zoho Desk</b>. If you see the switch <b>Upload Existing File</b>, switch it on. Choose extension.zip, tick the terms and click <b>Create</b>.</li>
+  <li>Click <b>Publish</b> and choose <b>Private</b> if it asks. Leave the other data centers on <b>No</b>.</li>
+  <li>Open the <b>Install URL</b> shown on the extension's page and install it in your Desk. Choose the departments and profiles that may use it.</li>
+  <li>In Desk, open the extension's <b>Connections</b> tab. Point at the <b>Zoho Desk</b> connection, click <b>Connect</b>, choose the same organization and accept. Without this step no texts are sent or received.</li>
+</ol>
+</section>
+
+<section>
+<h2>4. Add your number</h2>
+<ol>
+  <li>In Desk, open <b>Setup &gt; Marketplace &gt; Installed Extensions</b>, the extension, then <b>Preference</b>.</li>
+  <li>Under <b>General &gt; Test mode</b>, enter your own cell number. Until you clear it, texts with all other numbers are ignored.</li>
+  <li>Under <b>Accounts</b>, add your account and its key. Click <b>Save</b>, then <b>Test Connection</b>.</li>
+  <li>Under <b>Channels</b>, add a channel with your phone number and save it.</li>
+  <li>Open the channel's <b>Connection</b> card and click <b>Show and copy</b>. Paste the address at your texting provider as the card explains. Treat it like a password.</li>
+</ol>
+</section>
+
+<section>
+<h2>5. Try it</h2>
+<ol>
+  <li>Text your number from your cell. A ticket opens in Desk.</li>
+  <li>Answer from the <b>Texts</b> tab on the ticket. The text arrives on your cell.</li>
+  <li>Something missing? Look at the <b>Log</b> tab in the extension's Preference. It says what came in, what went out and why something failed.</li>
+  <li>When all is well, clear the number under Test mode.</li>
+</ol>
+</section>
+
+<section>
+<h2>Updates</h2>
+<p>Open the new setup page you received, enter your saved setup code and the same details, and download both files. In Catalyst, open the function's menu, choose <b>Update</b> and upload connector.zip. In Sigma, edit the extension, upload extension.zip and publish. Then click <b>Update</b> on the extension in Desk. Do both parts, the connector first.</p>
+</section>
+</main>
+<script>/*PACK*/</script>
+<script>
+const FILES = Object.fromEntries(Object.entries(/*FILES*/null).map(([n, b]) => [n, Uint8Array.from(atob(b), c => c.charCodeAt(0))]));
+const el = id => document.getElementById(id), say = (id, text, good) => { el(id).textContent = text; el(id).className = 'say ' + (good ? 'good' : 'bad'); };
+const KEEP = ['code', 'json', 'url', 'name'], store = act => { try { return act(localStorage); } catch (e) { return null; } };
+KEEP.forEach(k => { const v = store(l => l.getItem('texting.' + k)); if (v) el(k).value = v; });
+if (!el('code').value) el('code').value = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
+const keep = () => KEEP.forEach(k => store(l => l.setItem('texting.' + k, el(k).value))); keep();
+el('scopes').append(...PACK.SCOPES.map(s => { const li = document.createElement('li'), c = document.createElement('code'); c.textContent = s; li.append(c); return li; }));
+const secret = () => { const s = el('code').value.trim(); if (!/^[0-9a-f]{64}$/.test(s)) throw Object.assign(Error('The setup code must have 64 characters, 0 to 9 and a to f.'), { at: 'code' }); return s; };
+const link = () => { try { return PACK.connectionOf(el('json').value); } catch (e) { throw Object.assign(e, { at: 'json' }); } };
+const host = () => { try { return PACK.hostOf(el('url').value); } catch (e) { throw Object.assign(e, { at: 'url' }); } };
+const check = (id, box, ok) => { if (!el(id).value.trim()) return say(box, '', true); try { say(box, ok(), true); } catch (e) { say(box, e.message, false); } };
+const checks = { code: () => check('code', 'codeSay', () => { secret(); return ''; }), json: () => check('json', 'jsonSay', () => `Good. Connection "${link().connectionLinkName}".`), url: () => check('url', 'urlSay', () => {
+  // The webhook address may have 255 characters at SkySwitch. All of it but the host is about 191 characters.
+  const h = host(); if (h.length > 64) throw Error(`This address is ${h.length - 64} characters too long for SkySwitch. Use a Catalyst project with a shorter name. For ChatServ alone it is fine.`); return 'Good.'; }) };
+Object.keys(checks).forEach(k => { el(k).addEventListener('input', () => { keep(); checks[k](); }); checks[k](); }); el('name').addEventListener('input', keep);
+function give(name, bytes) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+const run = (box, act) => () => { try { say(box, act(), true); } catch (e) { say(box, e.message, false); if (e.at) el(e.at).focus(); } };
+el('copy').onclick = async () => { try { await navigator.clipboard.writeText(secret()); say('codeSay', 'Copied. Save it in your password manager.', true); } catch (e) { el('code').select(); say('codeSay', document.execCommand('copy') ? 'Copied. Save it in your password manager.' : 'Select the code and copy it.', true); } };
+el('getConnector').onclick = run('connectorSay', () => { give('connector.zip', PACK.zip(PACK.connector(FILES, { secret: secret(), link: link().connectionLinkName }))); return 'Downloaded connector.zip.'; });
+el('getExtension').onclick = run('extensionSay', () => { const name = el('name').value.trim(); if (!/^[\w &().-]{3,40}$/.test(name)) throw Object.assign(Error('Use letters and numbers in the name.'), { at: 'name' }); give('extension.zip', PACK.zip(PACK.extension(FILES, { secret: secret(), host: host(), name, connection: link() }))); return 'Downloaded extension.zip.'; });
+</script>
+</body>
+</html>

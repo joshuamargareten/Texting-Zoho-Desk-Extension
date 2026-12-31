@@ -1,0 +1,815 @@
+// ChatServ SMS: ChatServ's Message Activity Webhook calls this for every text in or out.
+// Return type: String. Answers 500 only when trying again could help, because ChatServ then retries.
+result = Map();
+out = Map();
+status = "200";
+try
+{
+	orgId = data.get("integ_scope_id").toString();
+	installId = data.get("service_app_id").toString();
+	desk = "https://desk.zoho.com/api/v1";
+	store = desk + "/installedExtensions/" + installId + "/storage";
+	head = Map();
+	head.put("orgId",orgId);
+	msg = data.get("payload").toString().toMap();
+	cameBy = "chatserv";
+	// SkySwitch's own webhook, set up in its Phone Numbers portal: texts in, and texts sent from ConnectUC or ReachUC.
+	fromPlace = "ChatServ";
+	if(msg.get("refid") != null && msg.get("source") != null)
+	{
+		fromPlace = "SkySwitch";
+		cameBy = "portal";
+		raw = msg;
+		msg = Map();
+		way = ifnull(raw.get("direction"),"").toString();
+		one = ifnull(raw.get("source"),"").toString();
+		two = ifnull(raw.get("destination"),"").toString();
+		if(way == "outbound")
+		{
+			one = ifnull(raw.get("externalsource"),"").toString();
+			two = ifnull(raw.get("externaldestination"),"").toString();
+		}
+		// An address like sip:1001@company is a colleague's extension, not a phone.
+		one = one.toList("@").get(0).toString().replaceAll("[^0-9]","");
+		two = two.toList("@").get(0).toString().replaceAll("[^0-9]","");
+		if(ifnull(raw.get("type"),"").toString() == "message" && one.length() >= 5 && two.length() >= 5)
+		{
+			msg.put("message_id","sw_" + way + "_" + raw.get("refid").toString());
+		}
+		msg.put("direction",way);
+		msg.put("from",one);
+		msg.put("to",two);
+		msg.put("text",ifnull(raw.get("message"),"").toString());
+		sentAt = ifnull(raw.get("received"),"").toString();
+		if(sentAt.length() >= 19)
+		{
+			msg.put("date_time",sentAt.subString(0,19).replaceAll("T"," "));
+		}
+		msg.put("media_urls",ifnull(raw.get("urls"),List()));
+		sender = ifnull(raw.get("sourcename"),"").toString().trim();
+		if(sender == "")
+		{
+			sender = ifnull(raw.get("sourceuser"),"").toString().toList("@").get(0).toString();
+			if(sender != "")
+			{
+				sender = "extension " + sender;
+			}
+		}
+		msg.put("user_name",sender);
+		// Found later in SkySwitch's own list: too late for an automatic reply, but STOP and START still count.
+		if(raw.get("late") != null)
+		{
+			msg.put("is_automated","1");
+		}
+	}
+	messageId = ifnull(msg.get("message_id"),"").toString();
+	direction = ifnull(msg.get("direction"),"").toString();
+	text = ifnull(msg.get("text"),"").toString().trim();
+	fromNumber = ifnull(msg.get("from"),"").toString().replaceAll("[^0-9]","");
+	toNumber = ifnull(msg.get("to"),"").toString().replaceAll("[^0-9]","");
+	phone = fromNumber;
+	line = toNumber;
+	if(direction == "outbound")
+	{
+		phone = toNumber;
+		line = fromNumber;
+	}
+	if(phone.length() == 10)
+	{
+		phone = "1" + phone;
+	}
+	if(line.length() == 10)
+	{
+		line = "1" + line;
+	}
+	settings = Map();
+	settingsFound = false;
+	saved = invokeurl
+	[
+		url :store + "?key=settings"
+		type :GET
+		headers:head
+		connection:"zohodesk2"
+		detailed:true
+	];
+	if(saved.get("responseCode") == 200)
+	{
+		rows = saved.get("responseText").toString().toMap().get("data");
+		for each  row in rows
+		{
+			settings = row.get("value").toString().toMap();
+			settingsFound = true;
+		}
+	}
+	allowed = ifnull(settings.get("testNumbers"),"").toString().replaceAll("[^0-9,]","");
+	// Each of our numbers has its own rules.
+	cfg = Map();
+	lineFound = false;
+	lines = ifnull(settings.get("lines"),List());
+	for each  item in lines
+	{
+		if(ifnull(item.get("number"),"").toString() == line)
+		{
+			cfg = item;
+			lineFound = true;
+		}
+	}
+	rule = ifnull(cfg.get("ticketRule"),"new").toString();
+	hours = ifnull(cfg.get("reopenHours"),"24").toString().toLong();
+	// A number takes texts only from its own provider, so nothing shows twice when two of them know the same number.
+	road = "chatserv";
+	if(ifnull(cfg.get("provider"),"chatserv").toString() == "skyswitch")
+	{
+		road = "portal";
+	}
+	outboundNew = ifnull(cfg.get("outboundNew"),"yes").toString();
+	wantedDept = ifnull(cfg.get("departmentId"),"").toString();
+	skip = "";
+	if(!settingsFound)
+	{
+		skip = "settings not saved yet";
+		if(saved.get("responseCode") != 200 && saved.get("responseCode") != 204)
+		{
+			status = "500";
+		}
+	}
+	else if(messageId == "" || phone == "" || direction != "inbound" && direction != "outbound")
+	{
+		skip = "not a text message";
+	}
+	else if(!lineFound)
+	{
+		skip = "this number is not in the settings";
+	}
+	else if(cameBy != road)
+	{
+		skip = "this number receives its texts another way";
+	}
+	else if(allowed != "" && !allowed.toList(",").contains(phone))
+	{
+		skip = "test mode: number not on the test list";
+	}
+	// A text sent from Desk comes back here as outbound. It is already on the ticket.
+	if(skip == "" && direction == "outbound")
+	{
+		echoes = invokeurl
+		[
+			url :store + "?queriableValue=echo_" + phone + "&from=0&limit=100"
+			type :GET
+			headers:head
+			connection:"zohodesk2"
+			detailed:true
+		];
+		if(echoes.get("responseCode") == 200)
+		{
+			rows = echoes.get("responseText").toString().toMap().get("data");
+			for each  row in rows
+			{
+				echo = row.get("value").toString().toMap();
+				seenId = ifnull(echo.get("messageId"),"").toString();
+				age = zoho.currenttime.toLong() - echo.get("at").toString().toLong();
+				if(skip == "" && seenId == messageId)
+				{
+					skip = "sent from Desk";
+				}
+				else if(skip == "" && seenId == "" && age < 600000 && echo.get("text").toString().trim() == text)
+				{
+					skip = "sent from Desk";
+					echo.put("messageId",messageId);
+					mark = Map();
+					mark.put("key",row.get("key"));
+					mark.put("queriableValue","echo_" + phone);
+					mark.put("value",echo);
+					marked = invokeurl
+					[
+						url :store
+						type :POST
+						parameters:mark.toString()
+						headers:head
+						content-type:"application/json"
+						connection:"zohodesk2"
+						detailed:true
+					];
+				}
+				if(age > 86400000)
+				{
+					removed = invokeurl
+					[
+						url :store + "?key=" + row.get("key")
+						type :DELETE
+						headers:head
+						connection:"zohodesk2"
+						detailed:true
+					];
+				}
+			}
+		}
+	}
+	if(skip != "")
+	{
+		out.put("skipped",skip);
+	}
+	else
+	{
+		// Which ticket is this conversation on?
+		stateKey = "st_" + line + "_" + phone;
+		count = 0;
+		ticketId = "";
+		stateRead = invokeurl
+		[
+			url :store + "?key=" + stateKey
+			type :GET
+			headers:head
+			connection:"zohodesk2"
+			detailed:true
+		];
+		stateCode = stateRead.get("responseCode");
+		if(stateCode == 200)
+		{
+			rows = stateRead.get("responseText").toString().toMap().get("data");
+			for each  row in rows
+			{
+				state = row.get("value").toString().toMap();
+				count = state.get("count").toString().toLong();
+				ticketId = ifnull(state.get("ticketId"),"").toString();
+			}
+		}
+		problem = "";
+		if(stateCode != 200 && stateCode != 204 && stateCode != 404)
+		{
+			problem = "could not read the conversation record";
+		}
+		makeNew = count == 0;
+		ownerBefore = "";
+		contactId = "";
+		channelCode = "";
+		if(problem == "" && ticketId != "")
+		{
+			ticketRead = invokeurl
+			[
+				url :desk + "/tickets/" + ticketId
+				type :GET
+				headers:head
+				connection:"zohodesk2"
+				detailed:true
+			];
+			if(ticketRead.get("responseCode") == 404)
+			{
+				makeNew = true;
+			}
+			else if(ticketRead.get("responseCode") != 200)
+			{
+				problem = "could not read the ticket";
+			}
+			else
+			{
+				ticket = ticketRead.get("responseText").toString().toMap();
+				ownerBefore = ifnull(ticket.get("assigneeId"),"").toString();
+				contactId = ifnull(ticket.get("contactId"),"").toString();
+				channelCode = ifnull(ticket.get("channelCode"),"").toString();
+				trashed = ifnull(ticket.get("isTrashed"),false).toString();
+				if(trashed == "true")
+				{
+					makeNew = true;
+				}
+				else if(ifnull(ticket.get("statusType"),"").toString() == "Closed")
+				{
+					// Desk reopens a closed ticket with its old owner, so only add to it when the rule says so.
+					if(rule == "new")
+					{
+						makeNew = true;
+					}
+					else if(rule == "duration")
+					{
+						makeNew = true;
+						closedAt = ifnull(ticket.get("closedTime"),"").toString();
+						if(closedAt.length() >= 19)
+						{
+							closedText = closedAt.subString(0,19).replaceAll("T"," ");
+							nowText = zoho.currenttime.toString("yyyy-MM-dd HH:mm:ss","GMT");
+							gap = nowText.toTime("yyyy-MM-dd HH:mm:ss").toLong() - closedText.toTime("yyyy-MM-dd HH:mm:ss").toLong();
+							if(gap < hours * 3600000)
+							{
+								makeNew = false;
+							}
+						}
+					}
+				}
+			}
+		}
+		if(problem == "" && makeNew && direction == "outbound" && outboundNew == "no")
+		{
+			out.put("skipped","outgoing text with no open ticket");
+		}
+		else if(problem == "")
+		{
+			if(makeNew)
+			{
+				// Counting up means two texts arriving together still land on one ticket.
+				count = count + 1;
+				ownerBefore = "";
+			}
+			ticketExt = "sms_" + phone + "_" + line + "_" + count;
+			contactName = ifnull(msg.get("contact_name"),"").toString().trim();
+			if(contactName == "")
+			{
+				contactName = "+" + phone;
+			}
+			person = Map();
+			person.put("extId",phone);
+			person.put("name",contactName);
+			person.put("phone","+" + phone);
+			media = List();
+			links = ifnull(msg.get("media_urls"),List());
+			for each  link in links
+			{
+				media.add(link);
+			}
+			// Plain text only: Desk silently drops formatted text on this channel.
+			content = text;
+			if(content == "")
+			{
+				content = "(picture)";
+			}
+			thread = Map();
+			thread.put("extId","csm_" + messageId);
+			thread.put("extParentId",ticketExt);
+			thread.put("contentType","text/plain");
+			thread.put("canReply",true);
+			if(direction == "inbound")
+			{
+				thread.put("direction","in");
+				thread.put("actor",person);
+			}
+			else
+			{
+				// One shared sender, because Desk makes a customer record for every sender name.
+				staff = Map();
+				staff.put("extId",fromPlace.toLowerCase() + "_staff");
+				staff.put("name","Sent from " + fromPlace);
+				thread.put("direction","out");
+				thread.put("actor",staff);
+				userName = ifnull(msg.get("user_name"),"").toString().trim();
+				if(userName != "")
+				{
+					content = content + " (sent by " + userName + " in " + fromPlace + ")";
+				}
+			}
+			thread.put("content",content);
+			when = ifnull(msg.get("date_time"),"").toString();
+			if(when.length() == 19)
+			{
+				thread.put("createdTime",when.replaceAll(" ","T") + ".000Z");
+			}
+			if(media.size() > 0)
+			{
+				thread.put("attachmentUrls",media);
+			}
+			tickets = List();
+			if(makeNew)
+			{
+				newTicket = Map();
+				newTicket.put("extId",ticketExt);
+				subject = "Text with " + contactName;
+				if(subject.length() > 200)
+				{
+					subject = subject.subString(0,200);
+				}
+				newTicket.put("subject",subject);
+				newTicket.put("phone","+" + phone);
+				newTicket.put("actor",person);
+				tickets.add(newTicket);
+			}
+			threads = List();
+			threads.add(thread);
+			pack = Map();
+			pack.put("tickets",tickets);
+			pack.put("threads",threads);
+			body = Map();
+			body.put("data",pack);
+			imported = invokeurl
+			[
+				url :desk + "/channels/" + installId + "/import?isExtIdMapNeeded=true"
+				type :POST
+				parameters:body.toString()
+				headers:head
+				content-type:"application/json"
+				connection:"zohodesk2"
+				detailed:true
+			];
+			importCode = imported.get("responseCode");
+			if(importCode != 200 && importCode != 202)
+			{
+				problem = "Desk did not accept the text (" + importCode + ")";
+				info imported.get("responseText");
+			}
+			else
+			{
+				out.put("added",ticketExt);
+				if(makeNew)
+				{
+					ticketId = "";
+					answer = ifnull(imported.get("responseText"),"").toString();
+					if(answer.contains("\"tickets\""))
+					{
+						madeTickets = answer.toMap().get("tickets");
+						for each  made in madeTickets
+						{
+							ticketId = made.get("id").toString();
+						}
+					}
+					stateValue = Map();
+					stateValue.put("count",count);
+					stateValue.put("ticketId",ticketId);
+					stateRow = Map();
+					stateRow.put("key",stateKey);
+					stateRow.put("queriableValue","state");
+					stateRow.put("value",stateValue);
+					stateSaved = invokeurl
+					[
+						url :store
+						type :POST
+						parameters:stateRow.toString()
+						headers:head
+						content-type:"application/json"
+						connection:"zohodesk2"
+						detailed:true
+					];
+					if(stateSaved.get("responseCode") >= 300)
+					{
+						// Trying again is safe: Desk recognises the same ticket and text.
+						problem = "could not save the conversation record";
+					}
+				}
+				if(makeNew && ticketId != "")
+				{
+					// Learn the new ticket's contact and channel, and put it in the chosen department.
+					newRead = invokeurl
+					[
+						url :desk + "/tickets/" + ticketId
+						type :GET
+						headers:head
+						connection:"zohodesk2"
+						detailed:true
+					];
+					if(newRead.get("responseCode") == 200)
+					{
+						fresh = newRead.get("responseText").toString().toMap();
+						contactId = ifnull(fresh.get("contactId"),"").toString();
+						channelCode = ifnull(fresh.get("channelCode"),"").toString();
+						if(wantedDept != "" && ifnull(fresh.get("departmentId"),"").toString() != wantedDept)
+						{
+							moved = invokeurl
+							[
+								url :desk + "/tickets/" + ticketId + "/move"
+								type :POST
+								parameters:"{\"departmentId\":\"" + wantedDept + "\"}"
+								headers:head
+								content-type:"application/json"
+								connection:"zohodesk2"
+								detailed:true
+							];
+							out.put("moved",moved.get("responseCode"));
+						}
+					}
+				}
+				autoSent = false;
+				if(problem == "" && direction == "inbound")
+				{
+					// STOP and START are always obeyed. The rest depends on this number's settings.
+					consentKey = "op_" + line + "_" + phone;
+					consent = Map();
+					consentRead = invokeurl
+					[
+						url :store + "?key=" + consentKey
+						type :GET
+						headers:head
+						connection:"zohodesk2"
+						detailed:true
+					];
+					consentCode = consentRead.get("responseCode");
+					if(consentCode == 200)
+					{
+						rows = consentRead.get("responseText").toString().toMap().get("data");
+						for each  row in rows
+						{
+							consent = row.get("value").toString().toMap();
+						}
+					}
+					else if(consentCode != 204 && consentCode != 404)
+					{
+						problem = "could not read the opt-in record";
+					}
+					agreed = ifnull(consent.get("state"),"none").toString();
+					newState = agreed;
+					say = "";
+					nowMs = zoho.currenttime.toLong();
+					word = text.toUpperCase().replaceAll("[^A-Z0-9 ]","").trim();
+					keyword = ifnull(cfg.get("optKeyword"),"").toString().toUpperCase().replaceAll("[^A-Z0-9 ]","").trim();
+					optIn = ifnull(cfg.get("optIn"),"off").toString();
+					// A receive-only number still records STOP and START, but never answers.
+					maySend = ifnull(cfg.get("receiveOnly"),"off").toString() != "on";
+					stopWords = "STOP,STOPALL,UNSUBSCRIBE,CANCEL,END,QUIT,REVOKE,OPTOUT".toList(",");
+					robot = ifnull(msg.get("is_automated"),"0").toString();
+					helpText = ifnull(cfg.get("helpText"),"").toString().trim();
+					if(road == "portal")
+					{
+						// SkySwitch looks after opt-in and opt-out itself, so every text is an ordinary text here.
+						agreed = "none";
+						newState = "none";
+						optIn = "off";
+						helpText = "";
+						keyword = "";
+						word = "";
+					}
+					if(problem != "")
+					{
+						newState = agreed;
+					}
+					else if(stopWords.contains(word))
+					{
+						newState = "out";
+					}
+					else if(word == "START" || word == "UNSTOP" || keyword != "" && word == keyword)
+					{
+						newState = "in";
+						if(maySend && optIn == "on" && agreed != "in")
+						{
+							say = ifnull(cfg.get("optDone"),"").toString().trim();
+						}
+					}
+					else if(helpText != "" && (word == "HELP" || word == "INFO"))
+					{
+						// HELP is answered always, also after STOP.
+						if(maySend && phone.length() >= 10 && robot != "1" && robot != "true")
+						{
+							say = helpText;
+						}
+					}
+					else if(maySend && agreed != "out" && phone.length() >= 10 && robot != "1" && robot != "true")
+					{
+						if(optIn == "on" && agreed != "in")
+						{
+							if(agreed == "none")
+							{
+								say = ifnull(cfg.get("optAsk"),"").toString().trim();
+								newState = "asked";
+							}
+						}
+						else
+						{
+							mode = ifnull(cfg.get("autoMode"),"off").toString();
+							active = mode == "always";
+							autoText = ifnull(cfg.get("autoText"),"").toString().trim();
+							if(mode == "until")
+							{
+								untilText = ifnull(cfg.get("autoUntil"),"").toString();
+								if(untilText.length() == 19)
+								{
+									nowGmt = zoho.currenttime.toString("yyyy-MM-dd HH:mm:ss","GMT");
+									active = untilText.toTime("yyyy-MM-dd HH:mm:ss").toLong() > nowGmt.toTime("yyyy-MM-dd HH:mm:ss").toLong();
+								}
+							}
+							if(mode == "closed" || mode == "open")
+							{
+								setFound = false;
+								isOpen = false;
+								hourSets = ifnull(settings.get("hours"),List());
+								for each  hourSet in hourSets
+								{
+									if(hourSet.get("id").toString() == ifnull(cfg.get("hoursId"),"").toString())
+									{
+										setFound = true;
+										zone = hourSet.get("zone").toString();
+										day = zoho.currenttime.toString("EEEE",zone);
+										clock = zoho.currenttime.toString("HHmm",zone).toLong();
+										days = hourSet.get("days");
+										ranges = ifnull(days.get(day),"").toString();
+										if(ranges != "")
+										{
+											rangeList = ranges.toList(",");
+											for each  range in rangeList
+											{
+												ends = range.toString().replaceAll(":","").toList("-");
+												if(ends.size() == 2 && clock >= ends.get(0).toString().trim().toLong() && clock < ends.get(1).toString().trim().toLong())
+												{
+													isOpen = true;
+												}
+											}
+										}
+									}
+								}
+								active = setFound && (mode == "open" && isOpen || mode == "closed" && !isOpen);
+							}
+							// Switched on by hand: comes before the schedule, until it is switched off or its time is over.
+							manual = ifnull(cfg.get("manual"),Map());
+							if(ifnull(manual.get("on"),"off").toString() == "on")
+							{
+								manualUntil = ifnull(manual.get("until"),"").toString();
+								manualOn = manualUntil == "";
+								if(manualUntil.length() == 19)
+								{
+									nowText2 = zoho.currenttime.toString("yyyy-MM-dd HH:mm:ss","GMT");
+									manualOn = manualUntil.toTime("yyyy-MM-dd HH:mm:ss").toLong() > nowText2.toTime("yyyy-MM-dd HH:mm:ss").toLong();
+								}
+								if(manualOn)
+								{
+									active = true;
+									autoText = ifnull(manual.get("text"),"").toString().trim();
+								}
+							}
+							gapHours = ifnull(cfg.get("autoGapHours"),"12").toString().toLong();
+							lastAuto = ifnull(consent.get("autoAt"),"0").toString().toLong();
+							if(active && nowMs - lastAuto >= gapHours * 3600000)
+							{
+								say = autoText;
+								if(say != "")
+								{
+									consent.put("autoAt",nowMs);
+								}
+							}
+						}
+					}
+					// Placeholders. The agreement message is left as written, because agents may only send that exact text.
+					if(say.contains("{") && say != ifnull(cfg.get("optAsk"),"").toString().trim() && say != helpText)
+					{
+						firstName = ifnull(msg.get("contact_name"),"").toString().trim().replaceAll("[$]","");
+						if(firstName.replaceAll("[0-9+() .-]","") == "")
+						{
+							firstName = "";
+						}
+						if(firstName.contains(" "))
+						{
+							firstName = firstName.toList(" ").get(0).toString();
+						}
+						if(firstName == "")
+						{
+							say = say.replaceAll(" ?[{][Nn]ame[}]","");
+						}
+						say = say.replaceAll("[{][Nn]ame[}]",firstName);
+						say = say.replaceAll("[{][Aa]gent[}]","our team");
+						say = say.replaceAll("[{][Nn]umber[}]",ifnull(cfg.get("name"),"").toString().replaceAll("[$]","")).trim();
+					}
+					if(problem == "" && (newState != agreed || say != ""))
+					{
+						// Save before sending, so a retry never sends the same automatic text twice.
+						consent.put("state",newState);
+						consent.put("at",nowMs);
+						consentRow = Map();
+						consentRow.put("key",consentKey);
+						consentRow.put("queriableValue","op");
+						consentRow.put("value",consent);
+						consentSaved = invokeurl
+						[
+							url :store
+							type :POST
+							parameters:consentRow.toString()
+							headers:head
+							content-type:"application/json"
+							connection:"zohodesk2"
+							detailed:true
+						];
+						if(consentSaved.get("responseCode") >= 300)
+						{
+							problem = "could not save the opt-in record";
+							say = "";
+						}
+						field = ifnull(settings.get("optField"),"").toString().trim();
+						if(problem == "" && newState != agreed && field != "" && contactId != "")
+						{
+							label = "Asked";
+							if(newState == "in")
+							{
+								label = "Opted in";
+							}
+							else if(newState == "out")
+							{
+								label = "Opted out";
+							}
+							cf = Map();
+							cf.put(field,label);
+							contactBody = Map();
+							contactBody.put("cf",cf);
+							fieldSaved = invokeurl
+							[
+								url :desk + "/contacts/" + contactId
+								type :PATCH
+								parameters:contactBody.toString()
+								headers:head
+								content-type:"application/json"
+								connection:"zohodesk2"
+								detailed:true
+							];
+							out.put("contactField",fieldSaved.get("responseCode"));
+						}
+						out.put("optIn",newState);
+					}
+					if(problem == "" && say != "" && ticketId != "" && channelCode != "")
+					{
+						// Send it as a normal Desk reply, so it shows on the ticket and follows the same rules.
+						noteValue = Map();
+						noteValue.put("text",say);
+						noteValue.put("at",nowMs);
+						noteRow = Map();
+						noteRow.put("key","au_" + line + "_" + phone);
+						noteRow.put("queriableValue","au");
+						noteRow.put("value",noteValue);
+						noteSaved = invokeurl
+						[
+							url :store
+							type :POST
+							parameters:noteRow.toString()
+							headers:head
+							content-type:"application/json"
+							connection:"zohodesk2"
+							detailed:true
+						];
+						replyBody = Map();
+						replyBody.put("channel",channelCode);
+						replyBody.put("contentType","plainText");
+						replyBody.put("content",say);
+						replied = invokeurl
+						[
+							url :desk + "/tickets/" + ticketId + "/sendReply"
+							type :POST
+							parameters:replyBody.toString()
+							headers:head
+							content-type:"application/json"
+							connection:"zohodesk2"
+							detailed:true
+						];
+						autoSent = true;
+						out.put("autoReply",replied.get("responseCode"));
+						if(replied.get("responseCode") >= 300)
+						{
+							info replied.get("responseText");
+						}
+						else
+						{
+							// Our screen shows this name instead of the person who installed the extension.
+							sentId = ifnull(replied.get("responseText").toString().toMap().get("id"),"").toString();
+							if(sentId != "")
+							{
+								byName = Map();
+								byName.put("name","Zoho Desk Auto Reply");
+								byRow = Map();
+								byRow.put("key","by_" + sentId);
+								byRow.put("queriableValue","by_" + ticketId);
+								byRow.put("value",byName);
+								bySaved = invokeurl
+								[
+									url :store
+									type :POST
+									parameters:byRow.toString()
+									headers:head
+									content-type:"application/json"
+									connection:"zohodesk2"
+									detailed:true
+								];
+							}
+						}
+					}
+				}
+				if((direction == "outbound" || autoSent) && ticketId != "")
+				{
+					// Desk gives the ticket to the person who installed the extension. Put the owner back.
+					if(ownerBefore == "")
+					{
+						ownerJson = "{\"assigneeId\":null}";
+					}
+					else
+					{
+						ownerJson = "{\"assigneeId\":\"" + ownerBefore + "\"}";
+					}
+					restored = invokeurl
+					[
+						url :desk + "/tickets/" + ticketId
+						type :PATCH
+						parameters:ownerJson
+						headers:head
+						content-type:"application/json"
+						connection:"zohodesk2"
+						detailed:true
+					];
+					out.put("ownerRestored",restored.get("responseCode"));
+				}
+			}
+		}
+		if(problem != "")
+		{
+			status = "500";
+			out.put("problem",problem);
+		}
+	}
+}
+catch (e)
+{
+	status = "500";
+	out.put("problem","unexpected");
+	info e;
+}
+info out;
+result.put("statusCode",status);
+result.put("contentType","application/json");
+result.put("message",out);
+return result;

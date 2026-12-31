@@ -1,0 +1,6 @@
+# The secret that signs requests to Desk, and everything built with it
+private.json
+dist/
+*.zip
+*.log
+node_modules/
