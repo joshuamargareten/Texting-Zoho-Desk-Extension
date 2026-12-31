@@ -1,4 +1,4 @@
-// ChatServ connector: the web address that ChatServ and Zoho Desk call. No logins or data are stored here.
+// The connector: the web address that ChatServ, SkySwitch and Zoho Desk call. No logins or data are stored here.
 //   POST /setup          our settings screen asks for a number's webhook address
 //   POST /reply          Desk hands over every agent reply (channel sync.push)
 //   POST /check          our unseen screen in Desk asks every few minutes: did any text get lost?
@@ -175,7 +175,7 @@ async function handle(method, url, body, host) {
     const { data, type } = await download(m.u);
     return type ? [200, data, type[1]] : [404, { message: 'unknown file' }];
   }
-  if (method === 'GET') return [200, { ok: true, service: 'ChatServ connector' }];
+  if (method === 'GET') return [200, { ok: true, service: 'SMS for Desk connector' }];
   if (method !== 'POST') return [405, { message: 'POST only' }];
   // SkySwitch's documentation shows stray signs after its picture links.
   let data; try { data = JSON.parse((body || '{}').replace(/";+\s*\]/g, '"]')); } catch (e) { return [400, { message: 'not JSON' }]; }

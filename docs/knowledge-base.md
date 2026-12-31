@@ -54,7 +54,7 @@ Ready-made texts. Click the page icon beside the text field and pick one. `{name
 
 ## For administrators
 
-The settings are in Desk under **Setup > Marketplace > Installed Extensions > Texting for Desk > Preference**. Only Desk administrators can change them.
+The settings are in Desk under **Setup > Marketplace > Installed Extensions > SMS for Desk > Preference**. Only Desk administrators can change them.
 
 ![The channel list](pictures/settings-channels.png)
 
@@ -98,6 +98,8 @@ The settings are in Desk under **Setup > Marketplace > Installed Extensions > Te
 | What happens | What to do |
 |---|---|
 | **I do not see the Texts tab or the Text Inbox** | Refresh Desk. Then check in the extension's **General Settings** that your department and profile may use it. |
+| **"The connection to Desk was approved for a different organization"**, or **"Desk did not confirm this installation (422)"** | Open the extension's **Connections** tab. Point at **Zoho Desk**, click **Revoke**, then **Connect**, and choose the Desk you are in. A sandbox is a different organization. |
+| **"An admin must choose the channel in the extension settings"** | Open the settings, **General**, **Channel in Desk**, and choose the channel of the extension. |
 | **"Could not get the address"** | Open the extension's **Connections** tab and connect **Zoho Desk**. Check that you uploaded connector.zip and extension.zip from the same setup page. |
 | **Texts from customers do not arrive** | 1. Look in the **Log**. 2. Is test mode still on? 3. Is the webhook address saved at your provider, for this number? On SkySwitch it must be under **INBOUND**. |
 | **Texts sent from ConnectUC do not show** | On SkySwitch, add the webhook address under **OUTBOUND** too. If the person has no open ticket, switch on **Open a ticket when we text someone** in the channel's **Tickets** section. |

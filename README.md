@@ -88,7 +88,7 @@ Catalyst runs the small program that passes texts between your phone company and
 
    ![The New Extension form with Zoho Desk selected](docs/pictures/zoho-extension.png)
 
-   - **Name:** `Texting for Desk`. It must be exactly the name on the setup page.
+   - **Name:** `SMS for Desk`, the same name as on the setup page. You can rename it in Desk later.
    - **Description:** anything, for example `Text messages in Zoho Desk`.
    - **Service:** click the green chair, the second icon. Hold your mouse on an icon to see its name. It must be **Zoho Desk**.
    - **Upload source file as zip:** choose the file **extension.zip**. If you do not see this field, switch on **Upload Existing File**.
@@ -99,8 +99,8 @@ Catalyst runs the small program that passes texts between your phone company and
 
 1. On the extension's page in Sigma, copy the **Install URL** and open it.
 2. Choose your Zoho Desk, and the departments and profiles that may use texting. Accept the terms and click **Install**.
-3. In Desk, click the gear (**Setup**), then **Marketplace**, then **Installed Extensions**, and open **Texting for Desk**.
-4. Click the tab **Connections**. Point at the **Zoho Desk** box and click **Connect**. Choose the same organization as before, tick the box and click **Accept**.
+3. In Desk, click the gear (**Setup**), then **Marketplace**, then **Installed Extensions**, and open **SMS for Desk**.
+4. Click the tab **Connections**. Point at the **Zoho Desk** box and click **Connect**. Choose **the Desk you are installing in**, tick the box and click **Accept**. If you also have a sandbox, look closely: it is in the same list. With the wrong one the box turns green, but nothing works.
 
    **Do not skip this.** Without it, no text is sent or received.
 

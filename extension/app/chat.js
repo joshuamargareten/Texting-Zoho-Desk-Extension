@@ -713,8 +713,9 @@ async function start() {
   const chat = frame();
   loadPhotos().catch(e => console.error('photos', e)); // the chat does not wait for them
   if (INBOX) {
-    S.settings.channelName = (await SDK.channel().catch(() => '')) || S.settings.channelName;
-    if (!S.settings.channelName) return app.replaceChildren(h('p', { class: 'empty' }, 'An admin must finish the extension settings first.'));
+    let why = '';
+    S.settings.channelName = (await SDK.channel().catch(e => { console.error(e); why = SDK.refused(e); return ''; })) || S.settings.channelName;
+    if (why || !S.settings.channelName) return app.replaceChildren(h('p', { class: 'empty' }, why || 'An admin must choose the channel in the extension settings, under General.'));
     app.replaceChildren(h('aside', { class: 'side' }, h('div', { class: 'top' },
       CONNECTED && canSend(S.settings).length > 0 && h('button', { type: 'button', class: 'send new', onclick: newText }, 'New text'),
       h('input', { type: 'search', 'aria-label': 'Search', placeholder: 'Name, phone or ticket number', oninput: e => { S.find = e.target.value.trim(); S.auto = 0; drawList(); } }),

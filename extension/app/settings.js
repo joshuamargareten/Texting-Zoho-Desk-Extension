@@ -79,7 +79,7 @@ function webhook(l, own) {
   const button = h('button', { type: 'button', class: 'do line', disabled: !CONNECTED, onclick: async () => {
     const tell = (text, kind) => { note.textContent = text; note.className = kind; };
     tell('Getting the address…', 'muted');
-    try { box.value = await getAddress(); } catch (e) { console.error(e); return tell('Could not get the address. ' + String((e && (e.message || e.errMsg)) || '').slice(0, 160), 'bad'); }
+    try { box.value = await getAddress(); } catch (e) { console.error(e); const why = await SDK.channel().then(() => '', SDK.refused); if (why) return tell(why, 'bad'); return tell('Could not get the address. ' + String((e && (e.message || e.errMsg)) || '').slice(0, 160), 'bad'); }
     box.select();
     if (document.execCommand('copy')) tell(own ? 'Copied. ' + own : `Copied. Paste it into ${who}.`, 'good'); else tell('Select the address above and copy it. ' + (own || ''), 'muted');
   } }, 'Show and copy');
@@ -124,7 +124,7 @@ function draw() {
     ? h('div', { class: 'title' }, h('button', { type: 'button', class: 'square', 'aria-label': 'Back to all channels', onclick: () => { V.line = ''; V.open = ''; draw(); } }, icon('back')), h('span', {}, line.isNew ? 'Add Channel' : 'Edit Channel'), h('span', { class: 'muted' }, [line.name, pretty(line.number)].filter(Boolean).join(' · ')))
     : h('div', { class: 'band' }, h('div', { class: 'top' }, h('div', {}, h('h2', {}, 'Text messages'), h('p', {}, 'Connect your phone numbers and choose how texts become tickets.')), ADD[V.tab] && act(ADD[V.tab][0], 'main', ADD[V.tab][1])),
       h('div', { class: 'tabs', role: 'tablist' }, Object.entries(TABS).map(([k, n]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(V.tab === k), onclick: () => { V.tab = k; V.open = ''; message = ['', '']; draw(); } }, n)))));
-  el('view').replaceChildren(...(line ? (line.isNew ? drawNew() : drawLine(line)) : VIEWS[V.tab]()).flat().filter(Boolean));
+  el('view').replaceChildren(...(LISTS.refused ? [h('p', { class: 'bad', role: 'alert' }, LISTS.refused)] : []), ...(line ? (line.isNew ? drawNew() : drawLine(line)) : VIEWS[V.tab]()).flat().filter(Boolean));
   if (focus && el(focus)) el(focus).focus();
   drawState();
 }
@@ -170,7 +170,8 @@ const VIEWS = {
 week(x)], drop(D.settings.hours, x))).concat(fromDesk()),
   templates: () => !D.templates.length ? [empty('No templates here.', 'Templates are ready-made texts that every agent can insert.', ADD.templates)] : D.templates.map(t => card(t.id, 'text', t.name || 'New template', (t.text || '').slice(0, 110), '', () => [field(t, 'name', 'Name', 'text', { must: true }), field(t, 'text', 'Message', 'area', { must: true, help: TEMPLATE_HELP, places: true })], drop(D.templates, t))),
   general: () => { const s = D.settings; return [
-    !LISTS.channel && LISTS.loaded && h('p', { class: 'bad' }, 'Desk did not list this extension\'s channel. The Text Inbox may stay empty until it is installed again.'),
+    !LISTS.channel && LISTS.loaded && (SDK.channels || []).length > 0 && card('channel', 'gear', 'Channel in Desk', 'Desk did not say which of its channels belongs to this extension.', s.channelName || 'Choose one', () => [field(s, 'channelName', 'Channel', [['', 'Choose one'], ...SDK.channels.map(n => [n, n])], { help: 'It is the channel of a ticket that came in as a text. Without it the Text Inbox stays empty.' })]),
+    !LISTS.channel && LISTS.loaded && !(SDK.channels || []).length && h('p', { class: 'bad' }, 'Desk did not list this extension\'s channel. The Text Inbox stays empty until it is installed again.'),
     card('test', 'gear', 'Test mode', 'Use only a few numbers while you are trying things out.', s.testNumbers ? 'On' : 'Off', () => [field(s, 'testNumbers', 'Only use these numbers', 'text', { hint: '845-555-0100, 845-555-0101', help: 'Texts with all other numbers are ignored. Leave this empty to go live with everyone.' })]),
     card('contact', 'hand', 'Opt-in on contacts', 'Show in the contact\'s own field whether they agreed to texts.', s.optField ? 'On' : 'Off', () => [field(s, 'optField', 'Contact field', 'text', { hint: 'cf_sms_opt_in', help: 'API name of a single-line contact field. It is kept up to date with "Asked", "Opted in" or "Opted out". Changing the field by hand does not change the opt-in.' })]),
     card('openTexts', 'ticket', 'Text tickets', 'Choose what agents see when they open a text ticket.', s.openTexts === 'off' ? 'Conversation tab' : 'Texts tab', () => [field(s, 'openTexts', 'Open the Texts tab first', 'check', { help: 'Reply opens it too. Agents can still go to the Conversation tab. A change shows after Desk is refreshed.' })]),
@@ -343,7 +344,7 @@ ZOHODESK.extension.onload().then(async () => {
   const admin = (await ZOHODESK.get('user.isAdmin'))['user.isAdmin'];
   if (admin !== true && admin !== 'true') return stop('Only Desk administrators can change these settings.');
   const quiet = p => p.catch(e => { console.error(e); return {}; });
-  const [{ settings: saved, templates }, departments, hours, channel] = await Promise.all([SDK.load(), quiet(SDK.desk('/departments', { isEnabled: true, limit: 200 })), quiet(SDK.desk('/businessHours')), SDK.channel().catch(() => undefined)]);
+  const [{ settings: saved, templates }, departments, hours, channel] = await Promise.all([SDK.load(), quiet(SDK.desk('/departments', { isEnabled: true, limit: 200 })), quiet(SDK.desk('/businessHours')), SDK.channel().catch(e => { console.error(e); LISTS.refused = SDK.refused(e); })]);
   D.settings = ready(saved || {});
   D.templates = templates;
   LISTS.departments = departments.data || []; LISTS.hours = (hours.data || []).filter(b => b.status !== 'INACTIVE' && b.name); LISTS.channel = channel; LISTS.loaded = channel !== undefined;

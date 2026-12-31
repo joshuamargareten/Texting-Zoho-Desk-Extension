@@ -73,10 +73,21 @@ const SDK = {
     }
   },
   async read(key) { const r = await SDK.rows({ key }); return r.length ? r[0].value : null; },
-  // The name of this extension's own channel in Desk, or '' when Desk does not list one.
+  // The name of this extension's own channel in Desk, or '' when that is not certain. Desk names the app a channel belongs to, but an admin
+  // can rename the app, and Desk does not let the extension read its own record (SCOPE_MISMATCH, 31 Dec 2026). So then the channel is
+  // recognized by the way resources.json defines it. Ours is always in the list, so if only one fits, it is ours. Otherwise an admin chooses.
   async channel() {
-    const own = ((await SDK.desk('/channels')).data || []).find(c => c.appName === APP_NAME);
-    return own ? own.name : '';
+    const all = ((await SDK.desk('/channels')).data || []).filter(c => c.type === 'INTEGRATION'), named = all.find(c => c.appName === APP_NAME);
+    const alike = all.filter(c => { const r = c.replyConfig || {}; return c.acceptsReplies && r.acceptsAttachments && !r.includeQuotedMessage && !r.updateRecords && String(r.contentTypes) === 'text/plain'; });
+    SDK.channels = (alike.length ? alike : all).map(c => c.name); // for the settings
+    return named ? named.name : alike.length === 1 ? alike[0].name : '';
+  },
+  // Why Desk refuses the extension's connection, in words an admin can act on. '' when the error is about something else.
+  refused(e) {
+    const text = String((e && (e.message || e.errMsg)) || e || '');
+    if (/not valid for specified organi[sz]ation|ORG_MISMATCH/i.test(text)) return 'The connection to Desk was approved for a different organization. An admin must open the extension\'s Connections tab, revoke the connection, connect it again and choose this organization.';
+    if (/un-?authenti|invalid.{0,10}oauth|^\s*"?connection/i.test(text)) return 'The connection to Desk is not approved. An admin must open the extension\'s Connections tab and connect it.';
+    return '';
   },
   // Calls a texting provider through Desk, which fills in the hidden key. Nobody using the page can read it.
   async provider(name, path, account, type = 'GET', body) {

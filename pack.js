@@ -48,7 +48,7 @@
   // o: { secret, host, name, connection } - "old" is the retired kind of connection, only for our own extension until it is replaced
   function extension(files, o) {
     const base = `https://${o.host}/server/${NAME}`, out = {};
-    const words = { __EXTENSION_SECRET__: o.secret, __CONNECTOR_HOST__: o.host, __REPLY_URL__: base + '/reply', __SETUP_URL__: base + '/setup', __LINK__: (o.connection || o.old).connectionLinkName, __APP_NAME__: (o.name || 'ChatServ SMS for Desk').replace(/['\\\n<]/g, '') };
+    const words = { __EXTENSION_SECRET__: o.secret, __CONNECTOR_HOST__: o.host, __REPLY_URL__: base + '/reply', __SETUP_URL__: base + '/setup', __LINK__: (o.connection || o.old).connectionLinkName, __APP_NAME__: (o.name || 'SMS for Desk').replace(/['\\\n<]/g, '') };
     for (const [n, b] of Object.entries(files)) if (n.startsWith('extension/')) { const f = n.slice(10); out[f] = /^(plugin-manifest\.json|resources\.json|app\/(common|settings)\.js)$/.test(f) ? fill(b, words) : b; }
     const m = JSON.parse(dec.decode(out['plugin-manifest.json'])); if (o.connection) m.connectors = [{ ...o.connection, scope: SCOPES }]; else m.zohoAuthorisation = o.old; // without the list of permissions Desk silently leaves the connection out
     out['plugin-manifest.json'] = json(m);
